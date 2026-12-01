@@ -23,8 +23,21 @@ type Handler struct {
 
 func RegisterRoutes(r *gin.Engine, s *Service, a *auth.Service, rights *iam.Service) {
 	h := &Handler{s, a, rights}
+	r.GET("/api/v1/public/config", h.publicConfig)
 	r.GET("/api/v1/admin/settings", h.require("settings:view", h.get))
 	r.PUT("/api/v1/admin/settings", h.require("settings:update", h.put))
+}
+
+func (h *Handler) publicConfig(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+	defer cancel()
+	path, err := h.service.AdminPath(ctx)
+	if err != nil {
+		response.Reject(c, response.Unavailable)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, gin.H{"admin_path": path})
 }
 func (h *Handler) require(permission string, next func(*gin.Context, context.Context, string)) gin.HandlerFunc {
 	return func(c *gin.Context) {

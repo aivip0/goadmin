@@ -160,7 +160,7 @@ hashes and Session material.
 For a fresh installation, use `go-admin init --database <exact-name>` and verify
 the API reports the expected schema. Existing installations require an
 operator-reviewed source/target version, restorable backup, maintenance window
-and exact confirmation values. Migration 1–13 files are immutable; add a new
+and exact confirmation values. Migration 1–14 files are immutable; add a new
 numbered migration for later changes. Never force dirty migration state or edit
 migration metadata to bypass a failed upgrade. Down SQL is destructive by
 definition and must be tested only against disposable PostgreSQL.
@@ -273,7 +273,7 @@ responses.
 
 ## Migration history
 
-Migration files are implemented through v13. A generated project initializes
+Migration files are implemented through v14. A generated project initializes
 an empty database with the complete baseline. Existing databases require exact
 source/target version and backup confirmations before upgrades.
 
@@ -289,8 +289,9 @@ source/target version and backup confirmations before upgrades.
 | API keys | v11 | SHA-256 token hashes, owner/revocation/expiry and limited Dashboard scope; raw keys returned only once |
 | Jobs | v12 | Durable job status, bounded claims/retries and execution records; explicit registered task kinds |
 | Local Plugin System | v13 | `admin_plugins`, `admin_plugin_config`, `admin_plugin_migrations`, append-only `admin_plugin_events`; plugin RBAC/menu seeds; extend controlled audit target and menu component checks |
+| Admin MFA and path | v14 | Pending/active TOTP secret ciphertext, hash-only login challenges, and default `admin.path` / `security.mfa_enabled` settings |
 
-Migration 1–13 are the released template baseline. Verify upgrade from the
+Migration 1–14 are the released template baseline. Verify upgrade from the
 documented source version, repeat execution, dirty/ahead/behind readiness and
 rollback guards in isolated PostgreSQL. Sensitive settings and audit/login events
 must never store passwords, raw Session tokens or CSRF tokens. Existing databases
@@ -310,3 +311,27 @@ permission grant, external plugin-permission menu reference, role grant or child
 menu exists. It validates the system seeds before restoring prior CHECK
 constraints and schema version 12. A fresh database reaches schema version 13;
 rollback is deliberately blocked when plugin data or references exist.
+
+### Migration 14 — Admin MFA and configurable path
+
+Migration 14 strictly requires core schema v13. It adds:
+
+| Table | Fields | Constraints |
+| --- | --- | --- |
+| `admin_user_mfa` | user_id, secret_ciphertext, enabled_at, last_accepted_step, timestamps | one row per user; FK CASCADE; ciphertext length check; nonnegative replay step |
+| `admin_user_mfa_setup` | user_id, secret_ciphertext, expires_at, created_at | one pending enrollment per user; five-minute application expiry; FK CASCADE |
+| `admin_mfa_challenges` | token_hash, user_id, user_auth_version, purpose, attempts, expires_at, created_at | unique 32-byte SHA-256 digest; setup/verify purpose; maximum five attempts; expiry index; FK CASCADE |
+
+Only ciphertext produced by the application with a 32-byte
+`SETTINGS_ENCRYPTION_KEY` is stored. Raw TOTP secrets, TOTP codes, raw challenge
+tokens and Session tokens have no database columns. A successful confirm/verify
+locks the active user row, consumes the challenge, checks the current auth
+version, records the accepted TOTP step, creates the Session and login event in
+one transaction.
+
+The migration also inserts the unchanged defaults
+`admin.path="/admin"` and `security.mfa_enabled=false`. Down requires schema v14
+and refuses while any active/pending MFA rows or challenges exist; it also refuses
+if either setting was modified from its seeded default. This prevents rollback
+from silently disabling MFA or discarding configuration. A fresh database reaches
+schema v14; the persistent development database has not been upgraded.

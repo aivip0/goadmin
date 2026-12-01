@@ -49,13 +49,26 @@ Binary bodies and empty 204 responses are preserved. No credential/body logging.
 Core security validates exact public origins and signed double-submit CSRF tokens
 before every unsafe business API request (including login and unregistered paths).
 Health/OpenAPI behavior remains unchanged. Auth registers login, me, logout and
-logout-all after the existing router middleware. The session Cookie is set only
+logout-all after the existing router middleware. When global MFA is enabled,
+login returns a short-lived hash-only TOTP challenge instead of a Session;
+setup/confirm/verify routes complete enrollment or verification transactionally
+before the Session Cookie is set. TOTP secrets are AES-256-GCM encrypted with
+`SETTINGS_ENCRYPTION_KEY`, and accepted TOTP steps are persisted to reject replay.
+The session Cookie is set only
 after a SQL transaction commits its SHA-256 digest. Every authentication reads
 the session, expiry, status and auth_version from PostgreSQL; no identity cache.
 User row locks serialize login, verification and logout-all. `/login` and `/admin`
 use the same-origin proxy, and `/admin` calls me on load before rendering private
 account data. A 401 clears memory state and redirects. The public status page
 remains accessible.
+
+`admin.path` is an allowlisted public setting. The server exposes it through
+non-cacheable `GET /api/v1/public/config`; Next.js Proxy uses that value to
+rewrite the configured page prefix to the existing `/admin` App Router tree and
+keeps legacy `/admin` links as compatibility redirects. Proxy-local caching is
+bounded to five seconds, so path changes are not instantaneous across every
+running request. The custom path changes the browser entry point, not API routes
+or authorization; direct API, Session, RBAC and CSRF checks are unchanged.
 
 The explicit admin CLI locks the core metadata row and atomically inserts the
 first user, super-admin role, membership and durable auth_initialized marker.
@@ -139,7 +152,12 @@ CSRF/Origin middleware protects PUT; the proxy admits only exact GET/PUT paths.
 Public values have JSONB storage; future registered secret values use a separate
 AES-256-GCM nonce+ciphertext BYTEA, key version, and a 32-byte deployment key.
 Missing/wrong key fails closed, and GET returns only a configured flag for such
-values. No secret-valued key is registered in 3.2. Settings do not change the
+values. Settings also return safe capability metadata; `capabilities.mfa_ready`
+is true only when a valid 32-byte settings encryption key is loaded. No
+secret-valued user setting is registered. `admin.path` controls the same-origin
+browser entry prefix, while `security.mfa_enabled` enables global TOTP login;
+enabling MFA is rejected unless a 32-byte settings encryption key is configured.
+Settings do not change the
 process, database timezone, auth policy or existing list pagination. The
 responsive editor validates inputs and warns about unsaved changes. The menu
 registry includes a settings entry; menu visibility alone grants no API access.

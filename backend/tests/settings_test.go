@@ -38,13 +38,13 @@ func TestPostgreSQLSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err = db.SQL.QueryRow(`SELECT count(*) FROM system_settings`).Scan(&count); err != nil || count != 2 {
+	if err = db.SQL.QueryRow(`SELECT count(*) FROM system_settings WHERE key IN ('site.name','general.default_page_size')`).Scan(&count); err != nil || count != 2 {
 		t.Fatal("settings rows", count, err)
 	}
 	if err = migrations.Up(dsn); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.SQL.QueryRow(`SELECT count(*) FROM system_settings`).Scan(&count); err != nil || count != 2 {
+	if err = db.SQL.QueryRow(`SELECT count(*) FROM system_settings WHERE key IN ('site.name','general.default_page_size')`).Scan(&count); err != nil || count != 2 {
 		t.Fatal("repeat migration lost settings", err)
 	}
 	if err = db.SQL.QueryRow(`SELECT count(*) FROM security_events WHERE target_type='setting'`).Scan(&count); err != nil || count != 2 {

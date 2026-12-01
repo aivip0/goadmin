@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net"
 	"time"
@@ -17,6 +18,16 @@ type Repository interface {
 	Authenticate(context.Context, []byte, time.Duration) (session, error)
 	Revoke(context.Context, []byte) error
 	RevokeAll(context.Context, []byte, time.Duration) error
+	MFAEnabled(context.Context) (bool, error)
+	HasMFA(context.Context, string) (bool, error)
+	CreateChallenge(context.Context, account, []byte, string) error
+	Challenge(context.Context, []byte) (mfaChallenge, error)
+	FailChallenge(context.Context, []byte, LoginOutcome) error
+	SaveSetup(context.Context, string, []byte) error
+	SetupSecret(context.Context, string) ([]byte, error)
+	MFASecret(context.Context, string) ([]byte, error)
+	CompleteMFASetup(context.Context, account, []byte, []byte, []byte, []byte, int64, time.Duration, LoginOutcome) (User, error)
+	CompleteMFA(context.Context, account, []byte, []byte, []byte, []byte, int64, time.Duration, LoginOutcome) (User, error)
 }
 
 type SQLRepository struct{ db *sql.DB }
@@ -65,6 +76,190 @@ func (r *SQLRepository) Find(ctx context.Context, name string) (account, error) 
 		return a, ErrCredentials
 	}
 	return a, err
+}
+
+func (r *SQLRepository) MFAEnabled(ctx context.Context) (bool, error) {
+	var raw []byte
+	err := r.db.QueryRowContext(ctx, `SELECT value_json FROM system_settings WHERE key='security.mfa_enabled'`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var enabled bool
+	if err = json.Unmarshal(raw, &enabled); err != nil {
+		return false, ErrMFAUnavailable
+	}
+	return enabled, nil
+}
+
+func (r *SQLRepository) HasMFA(ctx context.Context, userID string) (bool, error) {
+	var exists bool
+	err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM admin_user_mfa WHERE user_id=$1)`, userID).Scan(&exists)
+	return exists, err
+}
+
+func (r *SQLRepository) CreateChallenge(ctx context.Context, a account, digest []byte, purpose string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `DELETE FROM admin_mfa_challenges WHERE user_id=$1 OR expires_at<=clock_timestamp()`, a.ID); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO admin_mfa_challenges(token_hash,user_id,user_auth_version,purpose,expires_at)
+VALUES($1,$2,$3,$4,clock_timestamp()+interval '5 minutes')`, digest, a.ID, a.AuthVersion, purpose); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *SQLRepository) Challenge(ctx context.Context, digest []byte) (mfaChallenge, error) {
+	var c mfaChallenge
+	var currentAuthVersion int64
+	err := r.db.QueryRowContext(ctx, `SELECT u.id,u.username,u.email,u.display_name,u.password_hash,u.status,c.user_auth_version,u.auth_version,c.purpose,c.attempts
+FROM admin_mfa_challenges c JOIN admin_users u ON u.id=c.user_id
+WHERE c.token_hash=$1 AND c.expires_at>clock_timestamp()`, digest).Scan(
+		&c.User.ID, &c.User.Username, &c.User.Email, &c.User.DisplayName, &c.User.PasswordHash,
+		&c.User.Status, &c.User.AuthVersion, &currentAuthVersion, &c.Purpose, &c.Attempts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, ErrUnauthorized
+	}
+	if err != nil {
+		return c, err
+	}
+	if c.User.Status != "active" {
+		return c, ErrUnauthorized
+	}
+	if c.User.AuthVersion != currentAuthVersion {
+		return c, ErrUnauthorized
+	}
+	if c.Attempts >= 5 {
+		return c, ErrUnauthorized
+	}
+	return c, nil
+}
+
+func (r *SQLRepository) FailChallenge(ctx context.Context, digest []byte, event LoginOutcome) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var userID string
+	err = tx.QueryRowContext(ctx, `UPDATE admin_mfa_challenges SET attempts=least(attempts+1,5)
+WHERE token_hash=$1 AND expires_at>clock_timestamp() RETURNING user_id::text`, digest).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return tx.Commit()
+	}
+	if err != nil {
+		return err
+	}
+	event.UserID = userID
+	event.Outcome = "failure"
+	if err = insertLoginEvent(ctx, tx, event); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *SQLRepository) SaveSetup(ctx context.Context, userID string, ciphertext []byte) error {
+	_, err := r.db.ExecContext(ctx, `INSERT INTO admin_user_mfa_setup(user_id,secret_ciphertext,expires_at)
+VALUES($1,$2,clock_timestamp()+interval '10 minutes')
+ON CONFLICT(user_id) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext,expires_at=excluded.expires_at,created_at=clock_timestamp()`, userID, ciphertext)
+	return err
+}
+
+func (r *SQLRepository) SetupSecret(ctx context.Context, userID string) ([]byte, error) {
+	var ciphertext []byte
+	err := r.db.QueryRowContext(ctx, `SELECT secret_ciphertext FROM admin_user_mfa_setup WHERE user_id=$1 AND expires_at>clock_timestamp()`, userID).Scan(&ciphertext)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrUnauthorized
+	}
+	return ciphertext, err
+}
+
+func (r *SQLRepository) MFASecret(ctx context.Context, userID string) ([]byte, error) {
+	var ciphertext []byte
+	err := r.db.QueryRowContext(ctx, `SELECT secret_ciphertext FROM admin_user_mfa WHERE user_id=$1`, userID).Scan(&ciphertext)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrUnauthorized
+	}
+	return ciphertext, err
+}
+
+func (r *SQLRepository) CompleteMFASetup(ctx context.Context, a account, challengeHash, sessionHash, accountKey, ciphertext []byte, step int64, ttl time.Duration, event LoginOutcome) (User, error) {
+	return r.completeMFA(ctx, a, challengeHash, sessionHash, accountKey, ciphertext, step, ttl, event, true)
+}
+
+func (r *SQLRepository) CompleteMFA(ctx context.Context, a account, challengeHash, sessionHash, accountKey, ciphertext []byte, step int64, ttl time.Duration, event LoginOutcome) (User, error) {
+	return r.completeMFA(ctx, a, challengeHash, sessionHash, accountKey, ciphertext, step, ttl, event, false)
+}
+
+func (r *SQLRepository) completeMFA(ctx context.Context, a account, challengeHash, sessionHash, accountKey, ciphertext []byte, step int64, ttl time.Duration, event LoginOutcome, setup bool) (User, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	var current account
+	err = tx.QueryRowContext(ctx, `SELECT id,username,email,display_name,password_hash,status,auth_version FROM admin_users WHERE id=$1 FOR UPDATE`, a.ID).Scan(
+		&current.ID, &current.Username, &current.Email, &current.DisplayName, &current.PasswordHash, &current.Status, &current.AuthVersion)
+	if err != nil || current.Status != "active" || current.AuthVersion != a.AuthVersion {
+		return User{}, ErrUnauthorized
+	}
+	purpose := "verify"
+	if setup {
+		purpose = "setup"
+		var stored []byte
+		if err = tx.QueryRowContext(ctx, `SELECT secret_ciphertext FROM admin_user_mfa_setup WHERE user_id=$1 AND expires_at>clock_timestamp() FOR UPDATE`, a.ID).Scan(&stored); err != nil || string(stored) != string(ciphertext) {
+			return User{}, ErrUnauthorized
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO admin_user_mfa(user_id,secret_ciphertext,enabled_at,last_accepted_step)
+VALUES($1,$2,clock_timestamp(),$3)
+ON CONFLICT(user_id) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext,enabled_at=excluded.enabled_at,last_accepted_step=excluded.last_accepted_step,updated_at=clock_timestamp()`, a.ID, ciphertext, step); err != nil {
+			return User{}, err
+		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM admin_user_mfa_setup WHERE user_id=$1`, a.ID); err != nil {
+			return User{}, err
+		}
+	} else {
+		var stored []byte
+		var lastStep int64
+		if err = tx.QueryRowContext(ctx, `SELECT secret_ciphertext,last_accepted_step FROM admin_user_mfa WHERE user_id=$1 FOR UPDATE`, a.ID).Scan(&stored, &lastStep); err != nil || string(stored) != string(ciphertext) || step <= lastStep {
+			return User{}, ErrUnauthorized
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE admin_user_mfa SET last_accepted_step=$2,updated_at=clock_timestamp() WHERE user_id=$1`, a.ID, step); err != nil {
+			return User{}, err
+		}
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM admin_mfa_challenges WHERE token_hash=$1 AND user_id=$2 AND purpose=$3 AND expires_at>clock_timestamp()`, challengeHash, a.ID, purpose)
+	if err != nil {
+		return User{}, err
+	}
+	if n, e := result.RowsAffected(); e != nil || n != 1 {
+		if e != nil {
+			return User{}, e
+		}
+		return User{}, ErrUnauthorized
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO admin_sessions(user_id,token_hash,user_auth_version,expires_at) VALUES($1,$2,$3,clock_timestamp()+make_interval(secs=>$4))`, a.ID, sessionHash, a.AuthVersion, ttl.Seconds()); err != nil {
+		return User{}, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE admin_users SET last_login_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1`, a.ID); err != nil {
+		return User{}, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE auth_login_limits SET failures=0,blocked_until=NULL WHERE key_hash=$1`, accountKey); err != nil {
+		return User{}, err
+	}
+	event.UserID = a.ID
+	event.Outcome = "success"
+	if err = insertLoginEvent(ctx, tx, event); err != nil {
+		return User{}, err
+	}
+	return current.User, tx.Commit()
 }
 
 // Each request consumes both account and peer-IP buckets, transactionally and before hashing.

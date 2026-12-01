@@ -21,9 +21,10 @@ type Service struct {
 	dummy     string
 	ttl, idle time.Duration
 	hashing   chan struct{}
+	mfaKey    []byte
 }
 
-func NewService(repo Repository, ttl, idle time.Duration) (*Service, error) {
+func NewService(repo Repository, ttl, idle time.Duration, keys ...[]byte) (*Service, error) {
 	var seed [32]byte
 	if _, err := rand.Read(seed[:]); err != nil {
 		return nil, err
@@ -32,7 +33,14 @@ func NewService(repo Repository, ttl, idle time.Duration) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{repo: repo, dummy: dummy, ttl: ttl, idle: idle, hashing: make(chan struct{}, 4)}, nil
+	s := &Service{repo: repo, dummy: dummy, ttl: ttl, idle: idle, hashing: make(chan struct{}, 4)}
+	if len(keys) > 0 && keys[0] != nil {
+		if len(keys[0]) != 32 {
+			return nil, ErrMFAUnavailable
+		}
+		s.mfaKey = append([]byte(nil), keys[0]...)
+	}
+	return s, nil
 }
 
 func (s *Service) Initialize(ctx context.Context, input InitialAdmin) (User, error) {
@@ -88,6 +96,31 @@ func (s *Service) LoginWithContext(ctx context.Context, name, password, ip, agen
 		}
 		return User{}, "", ErrCredentials
 	}
+	enabled, err := s.repo.MFAEnabled(ctx)
+	if err != nil {
+		return User{}, "", err
+	}
+	if enabled {
+		if len(s.mfaKey) != 32 {
+			return User{}, "", ErrMFAUnavailable
+		}
+		hasMFA, err := s.repo.HasMFA(ctx, a.ID)
+		if err != nil {
+			return User{}, "", err
+		}
+		purpose := "verify"
+		if !hasMFA {
+			purpose = "setup"
+		}
+		token, digest, err := NewToken()
+		if err != nil {
+			return User{}, "", err
+		}
+		if err = s.repo.CreateChallenge(ctx, a, digest, purpose); err != nil {
+			return User{}, "", err
+		}
+		return User{}, "", &MFARequired{ChallengeToken: token, SetupRequired: purpose == "setup"}
+	}
 	token, digest, err := NewToken()
 	if err != nil {
 		return User{}, "", err
@@ -102,6 +135,147 @@ func (s *Service) LoginWithContext(ctx context.Context, name, password, ip, agen
 		return User{}, "", err
 	}
 	return u, token, nil
+}
+
+func (s *Service) MFASetup(ctx context.Context, challenge, issuer string) (MFASetup, error) {
+	if !validToken(challenge) || len(s.mfaKey) != 32 {
+		if len(s.mfaKey) != 32 {
+			return MFASetup{}, ErrMFAUnavailable
+		}
+		return MFASetup{}, ErrInvalid
+	}
+	enabled, err := s.repo.MFAEnabled(ctx)
+	if err != nil || !enabled {
+		if err != nil {
+			return MFASetup{}, err
+		}
+		return MFASetup{}, ErrMFANotEnabled
+	}
+	c, err := s.repo.Challenge(ctx, tokenHash(challenge))
+	if err != nil {
+		return MFASetup{}, err
+	}
+	if c.Purpose != "setup" {
+		return MFASetup{}, ErrInvalid
+	}
+	secret, err := newTOTPSecret()
+	if err != nil {
+		return MFASetup{}, err
+	}
+	ciphertext, err := sealMFAValue(s.mfaKey, []byte(secret))
+	if err != nil {
+		return MFASetup{}, err
+	}
+	if err = s.repo.SaveSetup(ctx, c.User.ID, ciphertext); err != nil {
+		return MFASetup{}, err
+	}
+	return MFASetup{URI: totpURI(secret, issuer, c.User.Username), Secret: secret}, nil
+}
+
+func (s *Service) ConfirmMFASetup(ctx context.Context, challenge, code, ip, agent string) (User, string, error) {
+	c, secret, err := s.setupChallenge(ctx, challenge)
+	if err != nil {
+		return User{}, "", err
+	}
+	step, ok := acceptedTOTPStep(secret, code, time.Now().UTC())
+	if !ok {
+		if err = s.repo.FailChallenge(ctx, tokenHash(challenge), LoginOutcome{IP: ip, UserAgent: audit.BrowserFamily(agent)}); err != nil {
+			return User{}, "", err
+		}
+		return User{}, "", ErrMFACode
+	}
+	ciphertext, err := sealMFAValue(s.mfaKey, []byte(secret))
+	if err != nil {
+		return User{}, "", err
+	}
+	token, digest, err := NewToken()
+	if err != nil {
+		return User{}, "", err
+	}
+	u, err := s.repo.CompleteMFASetup(ctx, c.User, tokenHash(challenge), digest, tokenHash("account:"+c.User.Username), ciphertext, step, s.ttl, LoginOutcome{IP: ip, UserAgent: audit.BrowserFamily(agent)})
+	if err != nil {
+		return User{}, "", err
+	}
+	return u, token, nil
+}
+
+func (s *Service) VerifyMFA(ctx context.Context, challenge, code, ip, agent string) (User, string, error) {
+	if !validToken(challenge) || len(s.mfaKey) != 32 {
+		if len(s.mfaKey) != 32 {
+			return User{}, "", ErrMFAUnavailable
+		}
+		return User{}, "", ErrInvalid
+	}
+	enabled, err := s.repo.MFAEnabled(ctx)
+	if err != nil || !enabled {
+		if err != nil {
+			return User{}, "", err
+		}
+		return User{}, "", ErrMFANotEnabled
+	}
+	c, err := s.repo.Challenge(ctx, tokenHash(challenge))
+	if err != nil {
+		return User{}, "", err
+	}
+	if c.Purpose != "verify" {
+		return User{}, "", ErrInvalid
+	}
+	ciphertext, err := s.repo.MFASecret(ctx, c.User.ID)
+	if err != nil {
+		return User{}, "", err
+	}
+	plaintext, err := openMFAValue(s.mfaKey, ciphertext)
+	if err != nil {
+		return User{}, "", err
+	}
+	step, ok := acceptedTOTPStep(string(plaintext), code, time.Now().UTC())
+	if !ok {
+		if err = s.repo.FailChallenge(ctx, tokenHash(challenge), LoginOutcome{IP: ip, UserAgent: audit.BrowserFamily(agent)}); err != nil {
+			return User{}, "", err
+		}
+		return User{}, "", ErrMFACode
+	}
+	token, digest, err := NewToken()
+	if err != nil {
+		return User{}, "", err
+	}
+	u, err := s.repo.CompleteMFA(ctx, c.User, tokenHash(challenge), digest, tokenHash("account:"+c.User.Username), ciphertext, step, s.ttl, LoginOutcome{IP: ip, UserAgent: audit.BrowserFamily(agent)})
+	if err != nil {
+		return User{}, "", err
+	}
+	return u, token, nil
+}
+
+func (s *Service) setupChallenge(ctx context.Context, challenge string) (mfaChallenge, string, error) {
+	if !validToken(challenge) || len(s.mfaKey) != 32 {
+		if len(s.mfaKey) != 32 {
+			return mfaChallenge{}, "", ErrMFAUnavailable
+		}
+		return mfaChallenge{}, "", ErrInvalid
+	}
+	enabled, err := s.repo.MFAEnabled(ctx)
+	if err != nil || !enabled {
+		if err != nil {
+			return mfaChallenge{}, "", err
+		}
+		return mfaChallenge{}, "", ErrMFANotEnabled
+	}
+	c, err := s.repo.Challenge(ctx, tokenHash(challenge))
+	if err != nil {
+		return mfaChallenge{}, "", err
+	}
+	if c.Purpose != "setup" {
+		return mfaChallenge{}, "", ErrInvalid
+	}
+	ciphertext, err := s.repo.SetupSecret(ctx, c.User.ID)
+	if err != nil {
+		return mfaChallenge{}, "", err
+	}
+	plaintext, err := openMFAValue(s.mfaKey, ciphertext)
+	if err != nil {
+		return mfaChallenge{}, "", err
+	}
+	return c, string(plaintext), nil
 }
 
 func (s *Service) Me(ctx context.Context, token string) (User, error) {

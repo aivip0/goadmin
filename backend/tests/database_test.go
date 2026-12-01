@@ -82,7 +82,7 @@ func TestPostgreSQLMigrationLifecycle(t *testing.T) {
 	}
 	initial.Close()
 	if target.Ready(ctx) == nil {
-		t.Fatal("version 1 incorrectly current for version 13 binary")
+		t.Fatal("version 1 incorrectly current for version 14 binary")
 	}
 	if _, err = isolated.ExecContext(ctx, "INSERT INTO app_metadata(component,schema_version) VALUES('upgrade_sentinel',1)"); err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestPostgreSQLMigrationLifecycle(t *testing.T) {
 	if err = isolated.QueryRowContext(ctx, "SELECT id::text,schema_version,created_at FROM app_metadata WHERE component='core'").Scan(&id, &version, &created); err != nil {
 		t.Fatal(err)
 	}
-	if len(id) != 36 || version != 13 || created.IsZero() {
+	if len(id) != 36 || version != 14 || created.IsZero() {
 		t.Fatal("invalid foundation metadata")
 	}
 	testAuthorizationSchema(t, isolated)
@@ -126,14 +126,14 @@ func TestPostgreSQLMigrationLifecycle(t *testing.T) {
 	if err = isolated.QueryRow("SELECT count(*) FROM app_metadata WHERE component='upgrade_sentinel'").Scan(&count); err != nil || count != 1 {
 		t.Fatal("upgrade lost existing data", err)
 	}
-	for _, query := range []string{"UPDATE schema_migrations SET version=1", "UPDATE schema_migrations SET version=14", "UPDATE app_metadata SET schema_version=1 WHERE component='core'"} {
+	for _, query := range []string{"UPDATE schema_migrations SET version=1", "UPDATE schema_migrations SET version=15", "UPDATE app_metadata SET schema_version=1 WHERE component='core'"} {
 		if _, err = isolated.ExecContext(ctx, query); err != nil {
 			t.Fatal(err)
 		}
 		if target.Ready(ctx) == nil {
 			t.Fatal("version mismatch accepted")
 		}
-		if _, err = isolated.ExecContext(ctx, "UPDATE schema_migrations SET version=13; UPDATE app_metadata SET schema_version=13 WHERE component='core'"); err != nil {
+		if _, err = isolated.ExecContext(ctx, "UPDATE schema_migrations SET version=14; UPDATE app_metadata SET schema_version=14 WHERE component='core'"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -153,7 +153,7 @@ func TestPostgreSQLMigrationLifecycle(t *testing.T) {
 			}
 		}
 	}
-	if _, err = isolated.ExecContext(ctx, "INSERT INTO schema_migrations(version,dirty) VALUES(13,false)"); err != nil {
+	if _, err = isolated.ExecContext(ctx, "INSERT INTO schema_migrations(version,dirty) VALUES(14,false)"); err != nil {
 		t.Fatal(err)
 	}
 	m, err := migrations.New(dsn.String())

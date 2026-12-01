@@ -60,6 +60,24 @@ func pageSize(v any) bool {
 	n, ok := v.(float64)
 	return ok && (n == 10 || n == 25 || n == 50 || n == 100)
 }
+func adminPath(v any) bool {
+	s, ok := v.(string)
+	if !ok || len(s) < 2 || len(s) > 48 || !strings.HasPrefix(s, "/") || strings.Contains(s, "//") || strings.ContainsAny(s, "%\\?#") || strings.Contains(s, "..") || strings.HasSuffix(s, "/") {
+		return false
+	}
+	for _, part := range strings.Split(strings.TrimPrefix(s, "/"), "/") {
+		if part == "" {
+			return false
+		}
+		for _, r := range part {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+		}
+	}
+	return s != "/api" && !strings.HasPrefix(s, "/api/") && s != "/login" && s != "/health"
+}
+func boolean(v any) bool { _, ok := v.(bool); return ok }
 
 var registry = map[string]definition{
 	"site.name":                 {defaultValue: "GoAdmin Kit", validate: text(100, true)},
@@ -68,6 +86,8 @@ var registry = map[string]definition{
 	"localization.timezone":     {defaultValue: "UTC", validate: zone},
 	"localization.language":     {defaultValue: "en", validate: language},
 	"general.default_page_size": {defaultValue: float64(25), validate: pageSize},
+	"admin.path":                {defaultValue: "/admin", validate: adminPath},
+	"security.mfa_enabled":      {defaultValue: false, validate: boolean},
 }
 
 type Value struct {
@@ -76,7 +96,11 @@ type Value struct {
 	Configured bool `json:"configured"`
 }
 type Result struct {
-	Settings map[string]Value `json:"settings"`
+	Settings     map[string]Value `json:"settings"`
+	Capabilities Capabilities     `json:"capabilities"`
+}
+type Capabilities struct {
+	MFAReady bool `json:"mfa_ready"`
 }
 type record struct {
 	id, key   string
@@ -88,6 +112,7 @@ type record struct {
 type Repository interface {
 	List(context.Context) ([]record, error)
 	Save(context.Context, string, map[string]record) error
+	AdminPath(context.Context) (string, error)
 }
 type Service struct {
 	repo Repository
@@ -95,6 +120,14 @@ type Service struct {
 }
 
 func NewService(repo Repository, key []byte) *Service { return &Service{repo: repo, key: key} }
+
+func (s *Service) AdminPath(ctx context.Context) (string, error) {
+	path, err := s.repo.AdminPath(ctx)
+	if err != nil || !adminPath(path) {
+		return "/admin", err
+	}
+	return path, nil
+}
 
 // Ciphertext is nonce || AES-256-GCM(payload); key version 1 is explicit for rotation.
 func (s *Service) encrypt(value []byte) ([]byte, error) {
@@ -141,7 +174,7 @@ func (s *Service) Get(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	result := Result{Settings: make(map[string]Value, len(registry))}
+	result := Result{Settings: make(map[string]Value, len(registry)), Capabilities: Capabilities{MFAReady: len(s.key) == 32}}
 	for key, def := range registry {
 		result.Settings[key] = Value{Value: def.defaultValue, Sensitive: def.sensitive, Configured: false}
 	}
@@ -181,6 +214,9 @@ func (s *Service) Update(ctx context.Context, actor string, changes map[string]j
 		var value any
 		if err := json.Unmarshal(raw, &value); err != nil || !def.validate(value) {
 			return ErrInvalid
+		}
+		if key == "security.mfa_enabled" && value == true && len(s.key) != 32 {
+			return ErrKeyUnavailable
 		}
 		rec := record{key: key, sensitive: def.sensitive}
 		if def.sensitive {

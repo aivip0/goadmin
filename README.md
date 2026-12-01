@@ -4,7 +4,8 @@ GoAdmin Kit is a reusable, production-oriented admin starter template built with
 Go, Gin, PostgreSQL, Next.js App Router, TypeScript, Tailwind CSS and shadcn/ui.
 It provides authentication, PostgreSQL sessions, RBAC, dynamic menus, settings,
 media, audit and login logs, profile management, articles demo functionality,
-notifications, API keys, jobs and a trusted local plugin system.
+notifications, API keys, jobs, a trusted local plugin system, configurable admin
+paths and optional global TOTP MFA.
 
 The repository is intentionally business-neutral. Applications such as content
 platforms, SaaS products and SEO tools should add domain behavior through modules
@@ -23,7 +24,7 @@ Install the CLI from a tagged release:
 
 ```sh
 go install github.com/aivip0/goadmin/cmd/go-admin@latest
-go-admin new my-admin --version v0.1.3
+go-admin new my-admin --version v0.1.4
 cd my-admin
 go-admin doctor
 go-admin init
@@ -83,7 +84,7 @@ never connects directly to PostgreSQL. Session tokens are HttpOnly cookies,
 CSRF and Origin checks protect state-changing requests, and authorization is
 enforced by Go handlers using effective RBAC permissions.
 
-Migrations 1–13 are the current template baseline. Existing-schema upgrades are
+Migrations 1–14 are the current template baseline. Existing-schema upgrades are
 explicit maintenance operations requiring a selected database, observed source
 and target versions, and a restorable backup reference. A fresh project can be
 initialized in an isolated PostgreSQL database; do not point development or

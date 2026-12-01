@@ -13,7 +13,7 @@ providers; do not add business logic to cmd/api/main.go.
 Schema changes require numbered SQL up/down migrations, matching API contracts
 and focused tests. Do not use AutoMigrate. UUID IDs and UTC timestamp conventions
 apply. Readiness derives the latest embedded migration version automatically.
-Never edit released Migrations 1–13. Successful mutations and audit events should
+Never edit released Migrations 1–14. Successful mutations and audit events should
 commit in the same transaction. Reuse Session, live RBAC, CSRF and Origin guards.
 
 Future frontend feature code belongs in features/<module>; app routes compose

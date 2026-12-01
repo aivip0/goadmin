@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.4] - 2026-12-01
+
+- Add a configurable administrator path through Settings. Next.js rewrites the
+  configured prefix while legacy `/admin` links redirect to it for compatibility.
+- Add optional global TOTP MFA with enrollment, confirmation and login
+  verification before a database Session is created.
+- Encrypt active and pending TOTP secrets with `SETTINGS_ENCRYPTION_KEY`, store
+  only hashed login challenges, reject TOTP step replay and cap challenge attempts.
+- Add Migration 14 for MFA tables and the `admin.path` / `security.mfa_enabled`
+  settings defaults, with protected rollback behavior.
+- Add settings capability metadata so MFA cannot be enabled without a valid
+  32-byte encryption key.
+- Update authentication UI, API documentation, OpenAPI, deployment guidance and
+  tests for the new security flow.
+
 ## [0.1.3] - 2026-11-16
 
 - Add `go-admin upgrade` to preview and apply conflict-aware updates to generated

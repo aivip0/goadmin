@@ -1,6 +1,10 @@
 import type { Envelope } from '@/types/api';
 
 export interface AdminUser { id: string; username: string; email: string; display_name: string }
+export interface MFAChallenge { mfa_required: true; setup_required: boolean; challenge_token: string }
+export interface LoginComplete { mfa_required: false; user: AdminUser }
+export type LoginResult = LoginComplete | MFAChallenge;
+export interface MFASetup { otpauth_uri: string; secret: string }
 
 export class AuthError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
@@ -15,7 +19,8 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   try { body = await response.json() as Envelope<T>; }
   catch { throw new AuthError(503, '服务响应异常，请稍后再试。'); }
   if (!response.ok || body.code !== 0) {
-    const message = response.status === 401 && path === 'login' ? '用户名或密码不正确。' :
+    const message = response.status === 401 && body.code === 40102 ? '动态验证码不正确，请重试。' :
+      response.status === 401 && path === 'login' ? '用户名或密码不正确。' :
       response.status === 429 ? `尝试过于频繁，请 ${response.headers.get('retry-after') ?? '稍后'} 秒后重试。` :
       response.status === 403 && body.code === 40301 ? '安全校验已失效，请重试。' :
       response.status === 401 ? '登录状态已失效，请重新登录。' : '操作失败，请稍后再试。';
@@ -32,11 +37,36 @@ async function csrf(): Promise<string> {
   return (await request<{ csrf_token: string }>('csrf')).csrf_token;
 }
 
-export async function login(username: string, password: string): Promise<AdminUser> {
+export async function login(username: string, password: string): Promise<LoginResult> {
   const token = await csrf();
-  const result = await request<{ user: AdminUser }>('login', {
+  return request<LoginResult>('login', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
     body: JSON.stringify({ username, password }),
+  });
+}
+
+export async function setupMFA(challengeToken: string): Promise<MFASetup> {
+  const token = await csrf();
+  return request<MFASetup>('mfa/setup', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+    body: JSON.stringify({ challenge_token: challengeToken }),
+  });
+}
+
+export async function confirmMFA(challengeToken: string, code: string): Promise<AdminUser> {
+  const token = await csrf();
+  const result = await request<LoginComplete>('mfa/confirm', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+    body: JSON.stringify({ challenge_token: challengeToken, code }),
+  });
+  return result.user;
+}
+
+export async function verifyMFA(challengeToken: string, code: string): Promise<AdminUser> {
+  const token = await csrf();
+  const result = await request<LoginComplete>('mfa/verify', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+    body: JSON.stringify({ challenge_token: challengeToken, code }),
   });
   return result.user;
 }

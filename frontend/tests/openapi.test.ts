@@ -55,11 +55,15 @@ it('validates the complete OpenAPI contract', () => {
     '/api/v1/auth/logout',
     '/api/v1/auth/logout-all',
     '/api/v1/auth/me',
+    '/api/v1/auth/mfa/confirm',
+    '/api/v1/auth/mfa/setup',
+    '/api/v1/auth/mfa/verify',
     '/api/v1/health',
     '/api/v1/health/live',
     '/api/v1/health/ready',
     '/api/v1/key/dashboard/summary',
     '/api/v1/openapi.json',
+    '/api/v1/public/config',
   ]);
   expect(document.paths?.['/api/v1/auth/csrf']?.get?.responses).toHaveProperty('200');
 });

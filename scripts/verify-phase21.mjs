@@ -75,7 +75,7 @@ try {
     const before = sql(`SELECT schema_version,updated_at FROM app_metadata WHERE component='core'`, name).toString();
     execFileSync(binaries.migrate, ['up'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     const after = sql(`SELECT schema_version,updated_at FROM app_metadata WHERE component='core'`, name).toString();
-    if (before !== after || !before.startsWith('13|')) throw new Error('Fresh migration repeat changed the core schema');
+    if (before !== after || !before.startsWith('14|')) throw new Error('Fresh migration repeat changed the core schema');
   }
   const credentials = auth || profile || articles || starter ? { username: `phase22_${randomBytes(5).toString('hex')}`, email: `phase22_${randomBytes(5).toString('hex')}@example.test`, password: randomBytes(28).toString('base64url') } : null;
   if (credentials) execFileSync(binaries.admin, ['create'], { cwd: root, env: { ...env, ADMIN_INIT_DATABASE: name, ADMIN_INIT_USERNAME: credentials.username, ADMIN_INIT_EMAIL: credentials.email, ADMIN_INIT_PASSWORD: credentials.password }, stdio: ['ignore', 'pipe', 'pipe'] });

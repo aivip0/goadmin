@@ -9,6 +9,7 @@ deliberately public infrastructure endpoints, not a placeholder auth bypass.
 | GET | /api/v1/health | database + migration readiness |
 | GET | /api/v1/health/ready | readiness alias |
 | GET | /api/v1/openapi.json | embedded OpenAPI 3.0.3 contract |
+| GET | /api/v1/public/config | non-cacheable configured admin path |
 | GET | /api/v1/auth/csrf | signed CSRF token + HttpOnly CSRF Cookie |
 
 Success envelope:
@@ -47,7 +48,10 @@ Implemented administrator endpoints:
 
 | Method/path | Request | Success (code 0 envelope) |
 | --- | --- | --- |
-| POST /api/v1/auth/login | application/json `{username, password}` + CSRF/Origin | data `{user: {id, username, email, display_name}}`; server sets opaque session Cookie and clears CSRF Cookie |
+| POST /api/v1/auth/login | application/json `{username, password}` + CSRF/Origin | data `{mfa_required:false,user:...}` with an opaque Session Cookie, or `{mfa_required:true,setup_required,challenge_token}` without a Session |
+| POST /api/v1/auth/mfa/setup | `{challenge_token}` + CSRF/Origin | one-time `{otpauth_uri,secret}` for an unbound administrator |
+| POST /api/v1/auth/mfa/confirm | `{challenge_token,code}` + CSRF/Origin | first Session and `{mfa_required:false,user:...}` |
+| POST /api/v1/auth/mfa/verify | `{challenge_token,code}` + CSRF/Origin | Session and `{mfa_required:false,user:...}` |
 | POST /api/v1/auth/logout | no body required + CSRF/Origin | data null; revoke current DB session, expire both Cookies |
 | POST /api/v1/auth/logout-all | no body required + CSRF/Origin | data null; revoke all administrator sessions |
 | GET /api/v1/auth/me | session Cookie | data `{user: {id, username, email, display_name}}` |
@@ -60,8 +64,18 @@ session returns 401/40100. Persistent limits are checked before password hashing
 requires a valid session. Logout is idempotent after CSRF succeeds. Every auth
 response is no-store. No raw session token or password is returned in JSON.
 
-Proxy allowlist: GET on health/live/ready, OpenAPI, auth/csrf and auth/me; POST on
-auth/login, auth/logout and auth/logout-all; admin methods are accepted only on
+When `security.mfa_enabled` is true, a correct password does not create a Session.
+The server creates a five-minute, hash-only challenge bound to the account and
+auth version. Administrators without an authenticator receive `setup_required:true`;
+the one-time TOTP secret is encrypted with `SETTINGS_ENCRYPTION_KEY` before it is
+stored. Confirm or verify uses a fresh CSRF token, consumes the challenge and TOTP
+step transactionally, then issues the normal HttpOnly Session. An invalid code is
+401/40102; challenges allow five code attempts. Raw TOTP secrets, codes and
+challenge tokens must never be logged or stored in browser storage.
+
+Proxy allowlist: GET on health/live/ready, OpenAPI, public/config, auth/csrf and
+auth/me; POST on auth/login, auth/mfa/setup, auth/mfa/confirm,
+auth/mfa/verify, auth/logout and auth/logout-all; admin methods are accepted only on
 explicitly enumerated implemented users, roles and permissions collection/item/
 action paths. This reserves only the
 listed transport paths, not arbitrary CRUD semantics.
@@ -96,6 +110,7 @@ All error data is null; raw SQL/configuration/path/password errors are never ser
 | 400 | 40000 | Invalid request |
 | 401 | 40100 | Authentication required |
 | 401 | 40101 | Invalid username or password |
+| 401 | 40102 | Invalid MFA code |
 | 403 | 40300 / 40301 | Permission denied / CSRF validation failed |
 | 404 | 40400 | Resource not found |
 | 405 | 40500 | Method not allowed (existing infrastructure) |
@@ -249,20 +264,23 @@ transaction after locking the core metadata row. Updates are atomic with
 
 | Method/path | Input | Response data |
 | --- | --- | --- |
-| GET `/api/v1/admin/settings` | none | `settings` object keyed by registered name, each `{value,sensitive,configured}`; defaults supplied if unset |
-| PUT `/api/v1/admin/settings` | `{ "settings": { "site.name": "Example" } }`; nonempty subset of registered keys | Same redacted representation as GET; unregistered keys or invalid values are rejected atomically |
+| GET `/api/v1/admin/settings` | none | `settings` object keyed by registered name, each `{value,sensitive,configured}`, plus `capabilities.mfa_ready`; defaults supplied if unset |
+| PUT `/api/v1/admin/settings` | `{ "settings": { "site.name": "Example" } }`; nonempty subset of registered keys | Same redacted settings and safe capabilities as GET; unregistered keys or invalid values are rejected atomically |
 
 Allowed keys are `site.name`, `site.description`, `branding.logo_path`,
-`localization.timezone`, `localization.language`, `general.default_page_size`.
+`localization.timezone`, `localization.language`, `general.default_page_size`,
+`admin.path` and `security.mfa_enabled`.
 Logo path is an empty string or a literal same-origin absolute path, with no
 query/fragment, encoded characters, traversal, backslash or protocol-relative
 URL. Language supports `en`, `zh-CN`, `zh-TW`; timezone is `UTC` or an IANA zone;
 page size is 10/25/50/100. A future explicitly registered sensitive key has no
 plaintext `value` on GET, only `sensitive: true, configured: true/false`.
-No sensitive key is exposed in Phase 3.2. 400 means malformed JSON, 401 no
-Session, 403 permission/CSRF failure, 422 unknown key/invalid value, 503
-storage or encryption-key unavailable. Error envelopes never reveal keys or
-database failures. Changes to language/page size are stored preferences and
+`admin.path` is a lowercase same-origin path such as `/control-panel`;
+`security.mfa_enabled` can be enabled only when `capabilities.mfa_ready` is true.
+No sensitive key is exposed. 400 means malformed JSON, 401 no Session, 403
+permission/CSRF failure, 422 unknown key/invalid value, 503 storage or
+encryption-key unavailable. Error envelopes never reveal keys or database
+failures. Changes to language/page size are stored preferences and
 do not retroactively change existing screens or pagination.
 
 ## Private Media APIs (Phase 3.3)

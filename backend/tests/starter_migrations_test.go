@@ -14,6 +14,9 @@ func TestPostgreSQLStarterMigrationRollback(t *testing.T) {
 	if err := db.SQL.QueryRowContext(ctx, `INSERT INTO admin_users(username,email,password_hash) VALUES('migration_actor','migration@example.test','test-only-hash') RETURNING id::text`).Scan(&user); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.SQL.ExecContext(ctx, `INSERT INTO admin_user_mfa(user_id,secret_ciphertext) VALUES($1,decode(repeat('aa',32),'hex'))`, user); err != nil {
+		t.Fatal(err)
+	}
 	var job, token, notice string
 	if err := db.SQL.QueryRowContext(ctx, `INSERT INTO admin_jobs(kind,requested_by) VALUES('session_cleanup',$1) RETURNING id::text`, user).Scan(&job); err != nil {
 		t.Fatal(err)
@@ -51,6 +54,13 @@ func TestPostgreSQLStarterMigrationRollback(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
+	}
+	rejectDown(14)
+	if _, err = db.SQL.ExecContext(ctx, `DELETE FROM admin_user_mfa WHERE user_id=$1`, user); err != nil {
+		t.Fatal(err)
+	}
+	if err = m.Steps(-1); err != nil {
+		t.Fatal("clean MFA migration rollback", err)
 	}
 	if err = m.Steps(-1); err != nil { // Migration 13 has no plugin data and is safe to roll back.
 		t.Fatal("clean plugin migration rollback", err)
@@ -93,7 +103,7 @@ func TestPostgreSQLStarterMigrationRollback(t *testing.T) {
 			t.Fatalf("table %s retained: %v %v", table, exists, err)
 		}
 	}
-	if err = m.Migrate(13); err != nil {
+	if err = m.Migrate(14); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Ready(ctx); err != nil {

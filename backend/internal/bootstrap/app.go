@@ -50,7 +50,7 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger, extensions []
 		return err
 	}
 	r := router.New(db, log, cfg.HealthTimeout, guard)
-	authService, err := auth.NewService(auth.NewRepository(db.SQL), cfg.Security.SessionTTL, cfg.SessionIdleTTL)
+	authService, err := auth.NewService(auth.NewRepository(db.SQL), cfg.Security.SessionTTL, cfg.SessionIdleTTL, cfg.SettingsEncryptionKey)
 	if err != nil {
 		return errors.New("authentication initialization failed")
 	}

@@ -1,0 +1,45 @@
+import { NextResponse, type NextRequest } from 'next/server';
+
+const adminPathPattern = /^(?:\/[a-z0-9-]+)+$/;
+let cachedPath = '/admin';
+let cachedAt = 0;
+
+async function adminPath(): Promise<string> {
+  if (Date.now() - cachedAt < 5_000) return cachedPath;
+  try {
+    const base = new URL(process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8080');
+    const response = await fetch(new URL('/api/v1/public/config', base), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(1500),
+    });
+    const body = await response.json() as { data?: { admin_path?: unknown } };
+    const path = body.data?.admin_path;
+    cachedPath = typeof path === 'string' && adminPathPattern.test(path) && path !== '/api' && !path.startsWith('/api/') && path !== '/login' && path !== '/health' ? path : '/admin';
+    cachedAt = Date.now();
+  } catch {
+    cachedPath = '/admin';
+    cachedAt = Date.now();
+  }
+  return cachedPath;
+}
+
+export default async function proxy(request: NextRequest) {
+  const configured = await adminPath();
+  const pathname = request.nextUrl.pathname;
+
+  if (configured !== '/admin' && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
+    const url = request.nextUrl.clone();
+    url.pathname = configured + pathname.slice('/admin'.length);
+    return NextResponse.redirect(url, 308);
+  }
+  if (configured !== '/admin' && (pathname === configured || pathname.startsWith(`${configured}/`))) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/admin' + pathname.slice(configured.length);
+    return NextResponse.rewrite(url);
+  }
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ['/((?!api|_next/static|_next/image|favicon.ico|health).*)'],
+};

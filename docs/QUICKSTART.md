@@ -2,7 +2,7 @@
 
 ```sh
 go install github.com/aivip0/goadmin/cmd/go-admin@latest
-go-admin new my-admin --version v0.1.3
+go-admin new my-admin --version v0.1.4
 cd my-admin
 go-admin doctor
 go-admin init

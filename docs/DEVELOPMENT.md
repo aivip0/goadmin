@@ -41,7 +41,7 @@ only API_INTERNAL_URL to the frontend. `make setup` preserves existing values.
 ## Commands
 
 Keep test databases separate from any existing development or production data.
-Migrations 1–13 are the template baseline; initialize a fresh database explicitly.
+Migrations 1–14 are the template baseline; initialize a fresh database explicitly.
 Existing databases require exact source/target confirmations and a restorable
 backup. Old schemas intentionally report not-ready.
 
@@ -94,7 +94,7 @@ the persistent database. The isolated integration suite uses `make integration`
 with the same disposable PostgreSQL environment.
 
 To deploy on an explicitly approved, backed-up database, first migrate that
-database to the current v13 baseline, provision the private `media_data` volume on the API only, and
+database to the current v14 baseline, provision the private `media_data` volume on the API only, and
 set `MEDIA_STORAGE_ROOT` to its mount. With an empty new root, explicitly run
 `MEDIA_BIND_CONFIRM_DATABASE=<exact POSTGRES_DB> make media-bind`; this does not
 run a migration. An existing root/DB binding must match exactly: do not recreate

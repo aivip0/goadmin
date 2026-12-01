@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"sort"
 	"strings"
@@ -37,6 +38,21 @@ func (r *SQLRepository) List(ctx context.Context) ([]record, error) {
 		result = append(result, rec)
 	}
 	return result, rows.Err()
+}
+func (r *SQLRepository) AdminPath(ctx context.Context) (string, error) {
+	var raw []byte
+	err := r.db.QueryRowContext(ctx, `SELECT value_json FROM system_settings WHERE key='admin.path'`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "/admin", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var path string
+	if err = json.Unmarshal(raw, &path); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 func (r *SQLRepository) Save(ctx context.Context, actor string, updates map[string]record) error {
 	tx, err := r.db.BeginTx(ctx, nil)

@@ -1,7 +1,7 @@
 # Deployment foundation
 
 The commands below are for a fresh local stack or an explicitly approved
-deployment. The baseline is Migration 1–13. Verify the database identity,
+deployment. The baseline is Migration 1–14. Verify the database identity,
 current version and paired backups before upgrading an existing installation.
 Existing-schema upgrades require the migrator's exact confirmation values.
 
