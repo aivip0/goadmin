@@ -26,7 +26,7 @@ import (
 
 const (
 	defaultRepo      = "aivip0/goadmin"
-	cliVersion       = "0.1.6"
+	cliVersion       = "0.1.7"
 	maxArchiveBytes  = 64 << 20
 	maxExpandedBytes = 128 << 20
 )

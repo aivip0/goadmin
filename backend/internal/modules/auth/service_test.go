@@ -199,6 +199,9 @@ func (r *memoryMFARepository) CompleteMFASetup(_ context.Context, a account, cha
 	if !bytes.Equal(challengeHash, r.challengeHash) || r.challengePurpose != "setup" {
 		return User{}, ErrUnauthorized
 	}
+	if !bytes.Equal(r.setupCipher, ciphertext) {
+		return User{}, ErrUnauthorized
+	}
 	r.completedPurpose = "setup"
 	r.completedSession = append([]byte(nil), sessionHash...)
 	r.mfaCipher = append([]byte(nil), ciphertext...)

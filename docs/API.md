@@ -65,12 +65,15 @@ requires a valid session. Logout is idempotent after CSRF succeeds. Every auth
 response is no-store. No raw session token or password is returned in JSON.
 
 When `security.mfa_enabled` is true, a correct password does not create a Session.
-The server creates a five-minute, hash-only challenge bound to the account and
-auth version. Administrators without an authenticator receive `setup_required:true`;
+The server creates a hash-only challenge bound to the account and auth version.
+Normal verification challenges last five minutes; first-time enrollment lasts
+fifteen minutes. Administrators without an authenticator receive `setup_required:true`;
 the one-time TOTP secret is encrypted with `SETTINGS_ENCRYPTION_KEY` before it is
 stored. Confirm or verify uses a fresh CSRF token, consumes the challenge and TOTP
 step transactionally, then issues the normal HttpOnly Session. An invalid code is
-401/40102; challenges allow five code attempts. Raw TOTP secrets, codes and
+401/40102; a reused TOTP step is 401/40103; challenges allow five code attempts.
+An expired or exhausted challenge returns 401 and the client restarts password
+authentication. Raw TOTP secrets, codes and
 challenge tokens must never be logged or stored in browser storage.
 
 Proxy allowlist: GET on health/live/ready, OpenAPI, public/config, auth/csrf and
@@ -111,6 +114,7 @@ All error data is null; raw SQL/configuration/path/password errors are never ser
 | 401 | 40100 | Authentication required |
 | 401 | 40101 | Invalid username or password |
 | 401 | 40102 | Invalid MFA code |
+| 401 | 40103 | MFA code already used; wait for the next TOTP step |
 | 403 | 40300 / 40301 | Permission denied / CSRF validation failed |
 | 404 | 40400 | Resource not found |
 | 405 | 40500 | Method not allowed (existing infrastructure) |

@@ -173,7 +173,7 @@ func (s *Service) MFASetup(ctx context.Context, challenge, issuer string) (MFASe
 }
 
 func (s *Service) ConfirmMFASetup(ctx context.Context, challenge, code, ip, agent string) (User, string, error) {
-	c, secret, err := s.setupChallenge(ctx, challenge)
+	c, secret, ciphertext, err := s.setupChallenge(ctx, challenge)
 	if err != nil {
 		return User{}, "", err
 	}
@@ -183,10 +183,6 @@ func (s *Service) ConfirmMFASetup(ctx context.Context, challenge, code, ip, agen
 			return User{}, "", err
 		}
 		return User{}, "", ErrMFACode
-	}
-	ciphertext, err := sealMFAValue(s.mfaKey, []byte(secret))
-	if err != nil {
-		return User{}, "", err
 	}
 	token, digest, err := NewToken()
 	if err != nil {
@@ -246,36 +242,36 @@ func (s *Service) VerifyMFA(ctx context.Context, challenge, code, ip, agent stri
 	return u, token, nil
 }
 
-func (s *Service) setupChallenge(ctx context.Context, challenge string) (mfaChallenge, string, error) {
+func (s *Service) setupChallenge(ctx context.Context, challenge string) (mfaChallenge, string, []byte, error) {
 	if !validToken(challenge) || len(s.mfaKey) != 32 {
 		if len(s.mfaKey) != 32 {
-			return mfaChallenge{}, "", ErrMFAUnavailable
+			return mfaChallenge{}, "", nil, ErrMFAUnavailable
 		}
-		return mfaChallenge{}, "", ErrInvalid
+		return mfaChallenge{}, "", nil, ErrInvalid
 	}
 	enabled, err := s.repo.MFAEnabled(ctx)
 	if err != nil || !enabled {
 		if err != nil {
-			return mfaChallenge{}, "", err
+			return mfaChallenge{}, "", nil, err
 		}
-		return mfaChallenge{}, "", ErrMFANotEnabled
+		return mfaChallenge{}, "", nil, ErrMFANotEnabled
 	}
 	c, err := s.repo.Challenge(ctx, tokenHash(challenge))
 	if err != nil {
-		return mfaChallenge{}, "", err
+		return mfaChallenge{}, "", nil, err
 	}
 	if c.Purpose != "setup" {
-		return mfaChallenge{}, "", ErrInvalid
+		return mfaChallenge{}, "", nil, ErrInvalid
 	}
 	ciphertext, err := s.repo.SetupSecret(ctx, c.User.ID)
 	if err != nil {
-		return mfaChallenge{}, "", err
+		return mfaChallenge{}, "", nil, err
 	}
 	plaintext, err := openMFAValue(s.mfaKey, ciphertext)
 	if err != nil {
-		return mfaChallenge{}, "", err
+		return mfaChallenge{}, "", nil, err
 	}
-	return c, string(plaintext), nil
+	return c, string(plaintext), ciphertext, nil
 }
 
 func (s *Service) Me(ctx context.Context, token string) (User, error) {

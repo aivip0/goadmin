@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.7] - 2026-12-01
+
+- Fix first-time MFA enrollment returning `401` after a valid Microsoft
+  Authenticator code. Confirmation now reuses the encrypted TOTP secret stored
+  during enrollment instead of encrypting it again with a different random nonce.
+- Add a regression test that verifies enrollment confirmation cannot depend on
+  ciphertext generated with a new AES-GCM nonce.
+- Document replayed-code `40103` responses for MFA verification.
+
 ## [0.1.6] - 2026-12-01
 
 - Show a Microsoft Authenticator-compatible QR code during first-time MFA
