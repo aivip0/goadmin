@@ -163,6 +163,7 @@ type memoryMFARepository struct {
 	failedChallenges int
 	completedPurpose string
 	completedSession []byte
+	replay           bool
 }
 
 func (r *memoryMFARepository) MFAEnabled(context.Context) (bool, error) { return r.enabled, nil }
@@ -207,6 +208,9 @@ func (r *memoryMFARepository) CompleteMFASetup(_ context.Context, a account, cha
 func (r *memoryMFARepository) CompleteMFA(_ context.Context, a account, challengeHash, sessionHash, _ []byte, _ []byte, _ int64, _ time.Duration, _ LoginOutcome) (User, error) {
 	if !bytes.Equal(challengeHash, r.challengeHash) || r.challengePurpose != "verify" {
 		return User{}, ErrUnauthorized
+	}
+	if r.replay {
+		return User{}, ErrMFACodeReplay
 	}
 	r.completedPurpose = "verify"
 	r.completedSession = append([]byte(nil), sessionHash...)
@@ -263,6 +267,11 @@ func TestMFAEnrollmentAndLoginChallenge(t *testing.T) {
 		t.Fatal("invalid MFA code not bounded", err)
 	}
 	code, _ = totpCode(setup.Secret, time.Now().UTC())
+	r.replay = true
+	if _, _, err = s.VerifyMFA(ctx, required.ChallengeToken, code, "127.0.0.1", "test"); !errors.Is(err, ErrMFACodeReplay) {
+		t.Fatal("replayed MFA code not identified", err)
+	}
+	r.replay = false
 	user, raw, err = s.VerifyMFA(ctx, required.ChallengeToken, code, "127.0.0.1", "test")
 	if err != nil || user.ID != "mfa-user" || !validToken(raw) || r.completedPurpose != "verify" || !bytes.Equal(r.completedSession, tokenHash(raw)) {
 		t.Fatal("MFA verification failed", err)

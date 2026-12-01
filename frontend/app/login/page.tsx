@@ -7,8 +7,9 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { ArrowLeft, ArrowRight, Check, Copy, Eye, EyeOff, KeyRound, LockKeyhole, LoaderCircle, ShieldCheck } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { Button } from '@/components/ui/button';
-import { confirmMFA, currentUser, login, setupMFA, verifyMFA, type MFASetup } from '@/services/auth';
+import { AuthError, confirmMFA, currentUser, login, setupMFA, verifyMFA, type MFASetup } from '@/services/auth';
 import { useLocale } from '@/components/locale-provider';
 
 const schema = z.object({ username: z.string().trim().min(3, '请输入用户名').max(64), password: z.string().min(1, '请输入密码') });
@@ -69,6 +70,11 @@ export default function Login() {
       else await verifyMFA(mfa.challenge, mfaCode);
       router.replace('/admin');
     } catch (error) {
+      if (error instanceof AuthError && error.status === 401 && error.code !== 40102 && error.code !== 40103) {
+        setFailure(error.message);
+        reset();
+        return;
+      }
       setMfaFailure(error instanceof Error ? error.message : '验证失败，请重试。');
     } finally { setMfaBusy(false); }
   };
@@ -96,10 +102,18 @@ export default function Login() {
         {checking ? <div role="status" className="mt-10 flex items-center gap-3 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" aria-hidden="true" />{t('正在检查登录状态')}</div> :
           mfa ? <form className="mt-9 space-y-5" onSubmit={event => void submitMFA(event)} noValidate>
             {mfa.kind === 'setup' && <div className="space-y-4 rounded-lg border border-border bg-muted/35 p-4">
-              <div className="flex items-center gap-2 text-sm font-medium"><ShieldCheck size={18} aria-hidden="true" />{t('手动添加密钥')}</div>
-              <div className="flex gap-2"><input aria-label={t('MFA 密钥')} readOnly value={mfa.setup.secret} className="auth-input min-w-0 font-mono text-xs" /><Button type="button" variant="outline" size="icon" onClick={() => void copySecret()} aria-label={t('复制密钥')} title={t('复制密钥')}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</Button></div>
-              <a href={mfa.setup.otpauth_uri} className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"><KeyRound size={16} aria-hidden="true" />{t('在验证器应用中打开')}</a>
+              <div className="flex items-center justify-center gap-2 text-sm font-medium"><ShieldCheck size={18} aria-hidden="true" />{t('扫描二维码绑定 Microsoft Authenticator')}</div>
+              <div className="flex justify-center"><div className="rounded-lg bg-white p-3 shadow-sm"><QRCodeSVG value={mfa.setup.otpauth_uri} size={190} level="M" marginSize={2} bgColor="#FFFFFF" fgColor="#000000" title={t('Microsoft Authenticator 绑定二维码')} /></div></div>
+              <p className="text-center text-xs text-muted-foreground">{t('打开 Microsoft Authenticator，选择“添加账户”并扫描二维码。')}</p>
+              <details className="rounded-md border border-border bg-background/60 px-3 py-2">
+                <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium"><KeyRound size={16} aria-hidden="true" />{t('无法扫码？手动添加密钥')}</summary>
+                <div className="mt-3 space-y-3">
+                  <div className="flex gap-2"><input aria-label={t('MFA 密钥')} readOnly value={mfa.setup.secret} className="auth-input min-w-0 font-mono text-xs" /><Button type="button" variant="outline" size="icon" onClick={() => void copySecret()} aria-label={t('复制密钥')} title={t('复制密钥')}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</Button></div>
+                  <a href={mfa.setup.otpauth_uri} className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"><KeyRound size={16} aria-hidden="true" />{t('在验证器应用中打开')}</a>
+                </div>
+              </details>
               <p className="text-xs text-muted-foreground">{t('此密钥只会显示一次。请勿截图分享或通过聊天发送。')}</p>
+              <p className="text-xs text-muted-foreground">{t('Microsoft Authenticator 使用手机系统时间。请开启手机时间自动同步，并在当前验证码有效期内提交。')}</p>
             </div>}
             {mfaBusy && !mfaFailure && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" aria-hidden="true" />{t('正在准备安全验证…')}</p>}
             <div><label htmlFor="mfa-code" className="mb-2 block text-sm font-medium">{t('6 位验证码')}</label><input id="mfa-code" autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={mfaCode} onChange={event => setMFACode(event.target.value.replace(/\D/g, '').slice(0, 6))} aria-invalid={!!mfaFailure} aria-describedby={mfaFailure ? 'mfa-error' : undefined} className="auth-input text-center font-mono text-xl tracking-[.4em]" /></div>
@@ -109,7 +123,7 @@ export default function Login() {
           </form> : <form className="mt-9 space-y-5" onSubmit={(event) => void passwordSubmit(event)} noValidate>
             <div><label htmlFor="username" className="mb-2 block text-sm font-medium">{t('用户名')}</label><input id="username" autoComplete="username" autoCapitalize="none" spellCheck={false} aria-invalid={!!errors.username} aria-describedby={errors.username ? 'username-error' : undefined} className="auth-input" {...register('username')} />{errors.username && <p id="username-error" role="alert" className="mt-1 text-sm text-[var(--bad)]">{t(errors.username.message ?? '')}</p>}</div>
             <div><label htmlFor="password" className="mb-2 block text-sm font-medium">{t('密码')}</label><div className="relative"><input id="password" type={visible ? 'text' : 'password'} autoComplete="current-password" aria-invalid={!!errors.password} aria-describedby={errors.password ? 'password-error' : undefined} className="auth-input pr-12" {...register('password')} /><button type="button" className="absolute right-1 top-1 flex size-9 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring" onClick={() => setVisible(!visible)} aria-label={t(visible ? '隐藏密码' : '显示密码')} title={t(visible ? '隐藏密码' : '显示密码')}>{visible ? <EyeOff size={19} /> : <Eye size={19} />}</button></div>{errors.password && <p id="password-error" role="alert" className="mt-1 text-sm text-[var(--bad)]">{t(errors.password.message ?? '')}</p>}</div>
-            {failure && <p role="alert" className="border-l-2 border-[var(--bad)] py-1 pl-3 text-sm text-[var(--bad)]">{failure}</p>}
+            {failure && <p role="alert" className="border-l-2 border-[var(--bad)] py-1 pl-3 text-sm text-[var(--bad)]">{t(failure)}</p>}
             <Button type="submit" disabled={isSubmitting} className="h-11 w-full">{isSubmitting ? <><LoaderCircle className="animate-spin" />{t('正在登录')}</> : <>{t('登录')} <ArrowRight /></>}</Button>
           </form>}
       </div>

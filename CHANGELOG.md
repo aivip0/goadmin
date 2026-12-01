@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.6] - 2026-12-01
+
+- Show a Microsoft Authenticator-compatible QR code during first-time MFA
+  enrollment, generated locally from the per-login `otpauth://` URI.
+- Keep the manual secret, copy action and authenticator link available as a
+  fallback when a device cannot scan the QR code.
+- Extend first-time MFA enrollment challenges from five to fifteen minutes so
+  users have time to install and configure an authenticator application.
+- Return expired or exhausted MFA challenges to the password form with a clear
+  message instead of leaving users on an unusable code input.
+- Report reused TOTP codes explicitly and advise waiting for the next code.
+- Add Microsoft Authenticator time-synchronization guidance.
+
 ## [0.1.5] - 2026-12-01
 
 - Add a global Sign out button to the administrator header so logout is

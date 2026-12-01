@@ -46,6 +46,29 @@ it('reports an invalid MFA code without revealing challenge details', async () =
     .mockResolvedValueOnce(envelope(null, 40102, 401)));
 
   await expect(verifyMFA('challenge-verify', '654321')).rejects.toEqual(
-    expect.objectContaining<Partial<AuthError>>({ status: 401, message: '动态验证码不正确，请重试。' }),
+    expect.objectContaining<Partial<AuthError>>({ status: 401, code: 40102, message: '动态验证码不正确，请重试。' }),
+  );
+});
+
+it('identifies a replayed code and an expired MFA challenge', async () => {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(envelope({ csrf_token: 'csrf-replay', expires_in: 3600 }))
+    .mockResolvedValueOnce(envelope(null, 40103, 401))
+    .mockResolvedValueOnce(envelope({ csrf_token: 'csrf-expired', expires_in: 3600 }))
+    .mockResolvedValueOnce(envelope(null, 40100, 401)));
+
+  await expect(verifyMFA('challenge-replay', '123456')).rejects.toEqual(
+    expect.objectContaining<Partial<AuthError>>({
+      status: 401,
+      code: 40103,
+      message: '该验证码已经使用过，请等待 Microsoft Authenticator 显示下一个验证码。',
+    }),
+  );
+  await expect(verifyMFA('challenge-expired', '654321')).rejects.toEqual(
+    expect.objectContaining<Partial<AuthError>>({
+      status: 401,
+      code: 40100,
+      message: '验证会话已过期或尝试次数已用完，请重新输入用户名和密码。',
+    }),
   );
 });

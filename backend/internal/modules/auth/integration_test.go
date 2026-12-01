@@ -146,8 +146,8 @@ func TestPostgreSQLMFAEnrollmentVerificationAndReplayProtection(t *testing.T) {
 	if raw != "" || !errors.As(err, &required) {
 		t.Fatal("replay challenge missing", err)
 	}
-	if _, _, err = service.VerifyMFA(ctx, required.ChallengeToken, code, "127.0.0.1", "test"); err == nil {
-		t.Fatal("replayed TOTP step accepted")
+	if _, _, err = service.VerifyMFA(ctx, required.ChallengeToken, code, "127.0.0.1", "test"); !errors.Is(err, ErrMFACodeReplay) {
+		t.Fatal("replayed TOTP step not identified", err)
 	}
 
 	_, raw, err = service.Login(ctx, input.Username, input.Password, "127.0.0.1")

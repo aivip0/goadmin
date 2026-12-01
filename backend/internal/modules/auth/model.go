@@ -14,6 +14,7 @@ var (
 	ErrMFAAlreadyEnabled = errors.New("MFA is already enabled")
 	ErrMFANotEnabled     = errors.New("MFA is not enabled")
 	ErrMFACode           = errors.New("invalid MFA code")
+	ErrMFACodeReplay     = errors.New("MFA code already used")
 )
 
 type Limited struct{ Retry time.Duration }

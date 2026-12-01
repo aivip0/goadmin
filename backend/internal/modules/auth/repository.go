@@ -109,8 +109,14 @@ func (r *SQLRepository) CreateChallenge(ctx context.Context, a account, digest [
 	if _, err = tx.ExecContext(ctx, `DELETE FROM admin_mfa_challenges WHERE user_id=$1 OR expires_at<=clock_timestamp()`, a.ID); err != nil {
 		return err
 	}
+	// Installing an authenticator app can take several minutes. Enrollment
+	// challenges therefore outlive normal five-minute login challenges.
+	ttlMinutes := 5
+	if purpose == "setup" {
+		ttlMinutes = 15
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO admin_mfa_challenges(token_hash,user_id,user_auth_version,purpose,expires_at)
-VALUES($1,$2,$3,$4,clock_timestamp()+interval '5 minutes')`, digest, a.ID, a.AuthVersion, purpose); err != nil {
+VALUES($1,$2,$3,$4,clock_timestamp()+make_interval(mins=>$5))`, digest, a.ID, a.AuthVersion, purpose, ttlMinutes); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -167,7 +173,7 @@ WHERE token_hash=$1 AND expires_at>clock_timestamp() RETURNING user_id::text`, d
 
 func (r *SQLRepository) SaveSetup(ctx context.Context, userID string, ciphertext []byte) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO admin_user_mfa_setup(user_id,secret_ciphertext,expires_at)
-VALUES($1,$2,clock_timestamp()+interval '10 minutes')
+VALUES($1,$2,clock_timestamp()+interval '15 minutes')
 ON CONFLICT(user_id) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext,expires_at=excluded.expires_at,created_at=clock_timestamp()`, userID, ciphertext)
 	return err
 }
@@ -228,8 +234,11 @@ ON CONFLICT(user_id) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext,
 	} else {
 		var stored []byte
 		var lastStep int64
-		if err = tx.QueryRowContext(ctx, `SELECT secret_ciphertext,last_accepted_step FROM admin_user_mfa WHERE user_id=$1 FOR UPDATE`, a.ID).Scan(&stored, &lastStep); err != nil || string(stored) != string(ciphertext) || step <= lastStep {
+		if err = tx.QueryRowContext(ctx, `SELECT secret_ciphertext,last_accepted_step FROM admin_user_mfa WHERE user_id=$1 FOR UPDATE`, a.ID).Scan(&stored, &lastStep); err != nil || string(stored) != string(ciphertext) {
 			return User{}, ErrUnauthorized
+		}
+		if step <= lastStep {
+			return User{}, ErrMFACodeReplay
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE admin_user_mfa SET last_accepted_step=$2,updated_at=clock_timestamp() WHERE user_id=$1`, a.ID, step); err != nil {
 			return User{}, err

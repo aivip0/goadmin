@@ -46,6 +46,8 @@ func reject(c *gin.Context, err error) {
 		response.Error(c, 401, 40101, "Invalid username or password")
 	case errors.Is(err, ErrMFACode):
 		response.Error(c, 401, 40102, "Invalid MFA code")
+	case errors.Is(err, ErrMFACodeReplay):
+		response.Error(c, 401, 40103, "MFA code already used")
 	case errors.Is(err, ErrUnauthorized):
 		response.Reject(c, response.Unauthenticated)
 	case errors.Is(err, ErrMFAUnavailable):
