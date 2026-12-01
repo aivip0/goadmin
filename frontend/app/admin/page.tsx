@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Activity, ArrowUpRight, Clock3, LogOut, Monitor, RefreshCw, ShieldCheck, UsersRound } from 'lucide-react';
+import { Activity, ArrowUpRight, Clock3, Monitor, RefreshCw, ShieldCheck, UsersRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { logout, AuthError, type AdminUser } from '@/services/auth';
 import { AdminShell } from '@/components/admin-shell';
@@ -97,6 +97,6 @@ function Dashboard({access,user,menus}:{access:Access;user:AdminUser;menus:MenuN
       </section>
     </>}
     {signoutError&&<p role="alert" className="text-sm text-[var(--bad)]">{signoutError}</p>}
-    <section className="flex flex-wrap gap-3 border-t border-border pt-5" aria-label={t('会话操作')}><Button variant="outline" disabled={working} onClick={()=>void signOut(false)}><LogOut/>{t('退出登录')}</Button><Button variant="ghost" disabled={working} onClick={()=>void signOut(true)}><Monitor/>{t('退出所有设备')}</Button></section>
+    <section className="flex flex-wrap gap-3 border-t border-border pt-5" aria-label={t('会话操作')}><Button variant="ghost" disabled={working} onClick={()=>void signOut(true)}><Monitor/>{t('退出所有设备')}</Button></section>
   </div>;
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.5] - 2026-12-01
+
+- Add a global Sign out button to the administrator header so logout is
+  available from every management page on desktop and mobile.
+- Keep Sign out all sessions on the Dashboard while avoiding duplicate Sign out
+  controls.
+- Surface logout failures in the administrator shell and refresh the route after
+  the database Session has been revoked.
+
 ## [0.1.4] - 2026-12-01
 
 - Add a configurable administrator path through Settings. Next.js rewrites the

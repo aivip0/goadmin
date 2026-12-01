@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Activity, ChevronRight, Languages, Menu, Moon, Sun, UserRound, X } from 'lucide-react';
+import { Activity, ChevronRight, Languages, LoaderCircle, LogOut, Menu, Moon, Sun, UserRound, X } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { Button } from '@/components/ui/button';
-import { AuthError, currentUser, type AdminUser } from '@/services/auth';
+import { AuthError, currentUser, logout, type AdminUser } from '@/services/auth';
 import { AdminNav } from '@/components/admin-nav';
 import { adminRequest, has, type Access, type MenuNode } from '@/services/admin';
 import { useLocale, type Locale } from '@/components/locale-provider';
@@ -45,6 +45,8 @@ export function AdminShell({ permission, title, children }: { permission?: strin
   const [menus, setMenus] = useState<MenuNode[] | null>(null);
   const [error, setError] = useState('');
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
   const activeName = useMemo(() => menus ? findMenuName(menus, pathname) : undefined, [menus, pathname]);
 
   useEffect(() => {
@@ -60,6 +62,21 @@ export function AdminShell({ permission, title, children }: { permission?: strin
     });
     return () => { alive = false; };
   }, [router]);
+
+  const signOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutError('');
+    try {
+      await logout();
+      router.replace('/login');
+      router.refresh();
+    } catch {
+      setSignOutError(t('退出失败，请重试。'));
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   const navigation = error
     ? <div role="alert" className="space-y-2 px-3 text-sm text-[var(--bad)]"><p>{t('暂时无法加载管理权限，请刷新重试。')}</p><Button variant="outline" onClick={() => location.reload()}>{t('重试')}</Button></div>
@@ -116,8 +133,13 @@ export function AdminShell({ permission, title, children }: { permission?: strin
             <span className="hidden max-w-36 truncate text-sm font-medium sm:inline">{user?.display_name || user?.username || ''}</span>
             <span className="flex size-8 items-center justify-center rounded-full bg-muted"><UserRound size={16} aria-hidden="true" /></span>
           </Link>
+          <Button variant="ghost" disabled={signingOut} onClick={() => void signOut()} aria-label={t('退出登录')} title={t('退出登录')}>
+            {signingOut ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <LogOut aria-hidden="true" />}
+            <span className="hidden xl:inline">{t('退出登录')}</span>
+          </Button>
         </div>
       </header>
+      {signOutError && <div role="alert" className="fixed right-4 top-20 z-50 max-w-sm rounded-md border border-border bg-[var(--surface)] p-3 text-sm text-[var(--bad)] shadow-lg">{signOutError}</div>}
       <main id="main-content" tabIndex={-1} className="admin-shell-scroll mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         <div className="admin-page-content">
           <div className="mb-6 border-b border-border pb-5 sm:mb-7">
