@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { adminRequest, type PluginRoute } from '@/services/admin';
 import { useLocale } from '@/components/locale-provider';
+import { adminHref, useAdminBasePath } from '@/lib/admin-path';
 
 type RouteResult = { route?: PluginRoute; status?: string; [key: string]: unknown };
 const idPattern = /^[a-z][a-z0-9-]{2,31}$/;
@@ -17,6 +18,7 @@ const keyPattern = /^[a-z][a-z0-9_-]{1,47}$/;
 export default function PluginRoutePage() {
   const params = useParams<{ pluginId: string; routeKey: string }>();
   const { t } = useLocale();
+  const adminBasePath = useAdminBasePath();
   const pluginId = Array.isArray(params.pluginId) ? params.pluginId[0] : params.pluginId;
   const routeKey = Array.isArray(params.routeKey) ? params.routeKey[0] : params.routeKey;
   const [result, setResult] = useState<RouteResult | null>(null);
@@ -57,7 +59,7 @@ export default function PluginRoutePage() {
   const route = result?.route;
   return <AdminShell title={route?.title ?? '插件路由'}>
     {() => <div className="max-w-4xl space-y-5">
-      <Link href="/admin/plugins" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">{t('返回插件管理')}</Link>
+      <Link href={adminHref('/admin/plugins', adminBasePath)} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">{t('返回插件管理')}</Link>
       {error && <p role="alert" className="flex items-center gap-2 text-sm text-[var(--bad)]"><CircleAlert size={17} aria-hidden="true" />{error}</p>}
       <Card>
         <CardHeader><CardTitle>{route?.title ?? t('插件路由')}</CardTitle><p className="font-mono text-xs text-muted-foreground">{pluginId} / {routeKey} · {route?.permission ?? ''}</p></CardHeader>

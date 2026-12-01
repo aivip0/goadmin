@@ -74,11 +74,10 @@ it('allows only POST for logout-all and forwards its CSRF cookie', async () => {
   expect((await backendResponse('/api/v1/auth/logout-all')).status).toBe(404);
 });
 
-it('allowlists public admin configuration and MFA challenge routes', async () => {
+it('hides public admin configuration and allowlists MFA challenge routes', async () => {
   vi.stubEnv('API_INTERNAL_URL', base);
   const config = await backendResponse('/api/v1/public/config', new Request('http://frontend/api/v1/public/config'));
-  expect(config.status).toBe(422);
-  expect((await backendResponse('/api/v1/public/config', new Request('http://frontend/api/v1/public/config', { method: 'POST' }))).status).toBe(404);
+  expect(config.status).toBe(404);
   for (const path of ['/api/v1/auth/mfa/setup', '/api/v1/auth/mfa/confirm', '/api/v1/auth/mfa/verify']) {
     const response = await backendResponse(path, new Request(`http://frontend${path}`, {
       method: 'POST',

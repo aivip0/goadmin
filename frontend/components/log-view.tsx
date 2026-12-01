@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import type { Page } from '@/services/admin';
 import { AuthError } from '@/services/auth';
 import { loadLogDetail, loadLogs, type LogEntry, type LogKind } from '@/services/logs';
+import { adminLoginHref } from '@/lib/admin-path';
 
 const empty: Page<LogEntry> = { items: [], total: 0, page: 1, page_size: 20 };
 const formatTime = (value: string) => new Date(value).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
@@ -36,7 +37,7 @@ function LogTable({ kind }: { kind: LogKind }) {
     const params = new URLSearchParams({ page: String(page), page_size: '20' });
     for (const [key, value] of Object.entries(filters)) if (value && (audit || key !== 'action') && (!audit || key !== 'outcome')) params.set(key, value);
     loadLogs(kind, params).then(result => { if (alive) { setData(result); setError(''); setLoading(false); } })
-      .catch((reason: unknown) => { if (!alive) return; if (reason instanceof AuthError && reason.status === 401) { router.replace('/login'); return; } setError('无法读取日志，请重试。'); setLoading(false); });
+      .catch((reason: unknown) => { if (!alive) return; if (reason instanceof AuthError && reason.status === 401) { router.replace(adminLoginHref(window.location.pathname)); return; } setError('无法读取日志，请重试。'); setLoading(false); });
     return () => { alive = false; };
   }, [kind, audit, filters, page, revision, router]);
 
@@ -47,7 +48,7 @@ function LogTable({ kind }: { kind: LogKind }) {
   const select = async (id: string) => {
     setDetailLoading(true); setDetailError(''); setSelected(null);
     try { setSelected(await loadLogDetail(kind, id)); }
-    catch (reason) { if (reason instanceof AuthError && reason.status === 401) router.replace('/login'); else setDetailError('无法读取详情，请重试。'); }
+    catch (reason) { if (reason instanceof AuthError && reason.status === 401) router.replace(adminLoginHref(window.location.pathname)); else setDetailError('无法读取详情，请重试。'); }
     finally { setDetailLoading(false); }
   };
   const pages = Math.max(1, Math.ceil(data.total / data.page_size));

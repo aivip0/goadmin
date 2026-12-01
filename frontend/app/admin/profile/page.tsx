@@ -7,6 +7,7 @@ import { AdminShell } from '@/components/admin-shell';
 import { Button } from '@/components/ui/button';
 import { AuthError, type AdminUser } from '@/services/auth';
 import { adminRequest } from '@/services/admin';
+import { adminLoginHref } from '@/lib/admin-path';
 
 interface Session { id: string; current: boolean; created_at: string; last_seen_at: string; expires_at: string }
 interface SessionPage { items: Session[]; total: number; page: number; page_size: number }
@@ -27,7 +28,7 @@ function ProfileView({ user }: { user: AdminUser }) {
   const [notice, setNotice] = useState('');
 
   const failure = useCallback((reason: unknown) => {
-    if (reason instanceof AuthError && reason.status === 401) { setSessions(null); router.replace('/login'); return; }
+    if (reason instanceof AuthError && reason.status === 401) { setSessions(null); router.replace(adminLoginHref(window.location.pathname)); return; }
     setError(reason instanceof Error ? reason.message : '请求失败，请重试。');
   }, [router]);
   const loadSessions = useCallback(async (page = 1) => {
@@ -53,7 +54,7 @@ function ProfileView({ user }: { user: AdminUser }) {
     try {
       await adminRequest<null>('profile/password', 'PUT', { current_password: passwords.current_password, new_password: passwords.new_password });
       setPasswords({ current_password: '', new_password: '', confirmation: '' });
-      router.replace('/login?reason=password-changed');
+      router.replace(`${adminLoginHref(window.location.pathname)}?reason=password-changed`);
     } catch (reason) { failure(reason); }
     finally { setBusy(''); }
   };
@@ -62,7 +63,7 @@ function ProfileView({ user }: { user: AdminUser }) {
     setBusy(session.id); setError(''); setNotice('');
     try {
       const result = await adminRequest<{ current_revoked: boolean }>(`profile/sessions/${session.id}`, 'DELETE');
-      if (result.current_revoked) { router.replace('/login'); return; }
+      if (result.current_revoked) { router.replace(adminLoginHref(window.location.pathname)); return; }
       setNotice('会话已撤销。'); await loadSessions(sessions?.page ?? 1);
     } catch (reason) { failure(reason); }
     finally { setBusy(''); }

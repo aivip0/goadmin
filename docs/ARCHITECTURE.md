@@ -57,18 +57,24 @@ before the Session Cookie is set. TOTP secrets are AES-256-GCM encrypted with
 The session Cookie is set only
 after a SQL transaction commits its SHA-256 digest. Every authentication reads
 the session, expiry, status and auth_version from PostgreSQL; no identity cache.
-User row locks serialize login, verification and logout-all. `/login` and `/admin`
-use the same-origin proxy, and `/admin` calls me on load before rendering private
-account data. A 401 clears memory state and redirects. The public status page
+User row locks serialize login, verification and logout-all. The configured
+administrator login and management routes use the same-origin proxy, and the
+workspace calls me on load before rendering private account data. A 401 clears
+memory state and redirects to the configured login path. The public status page
 remains accessible.
 
-`admin.path` is an allowlisted public setting. The server exposes it through
-non-cacheable `GET /api/v1/public/config`; Next.js Proxy uses that value to
-rewrite the configured page prefix to the existing `/admin` App Router tree and
-keeps legacy `/admin` links as compatibility redirects. Proxy-local caching is
-bounded to five seconds, so path changes are not instantaneous across every
-running request. The custom path changes the browser entry point, not API routes
-or authorization; direct API, Session, RBAC and CSRF checks are unchanged.
+`admin.path` is an allowlisted setting whose value is read server-to-server by
+Next.js Proxy from non-cacheable `GET /api/v1/public/config`. That Go route is not
+forwarded by the browser-facing proxy and must remain reachable only on the
+private API network. For a configured `/control-panel`, the browser login is
+`/control-panel/login`; `/admin`, `/admin/*` and `/login` return 404 instead of
+redirecting and revealing the configured prefix. Client navigation is generated
+from the current validated prefix rather than hard-coded legacy links.
+Proxy-local caching is bounded to five seconds, so path changes are not
+instantaneous across every running request. The custom path changes the browser
+entry point, not API routes or authorization; direct API, Session, RBAC and CSRF
+checks are unchanged. It is an exposure-reduction feature, not a replacement for
+authentication or network controls.
 
 The explicit admin CLI locks the core metadata row and atomically inserts the
 first user, super-admin role, membership and durable auth_initialized marker.

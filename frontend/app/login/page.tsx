@@ -11,6 +11,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Button } from '@/components/ui/button';
 import { AuthError, confirmMFA, currentUser, login, setupMFA, verifyMFA, type MFASetup } from '@/services/auth';
 import { useLocale } from '@/components/locale-provider';
+import { adminHref } from '@/lib/admin-path';
 
 const schema = z.object({ username: z.string().trim().min(3, '请输入用户名').max(64), password: z.string().min(1, '请输入密码') });
 type Form = z.infer<typeof schema>;
@@ -29,13 +30,14 @@ export default function Login() {
   const [mfaFailure, setMfaFailure] = useState('');
   const [copied, setCopied] = useState(false);
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<Form>({ resolver: zodResolver(schema) });
-  useEffect(() => { let active = true; void currentUser().then(() => { if (active) router.replace('/admin'); }).catch(() => { if (active) setChecking(false); }); return () => { active = false; }; }, [router]);
+  const adminHome = () => adminHref('/admin', window.location.pathname);
+  useEffect(() => { let active = true; void currentUser().then(() => { if (active) router.replace(adminHref('/admin', window.location.pathname)); }).catch(() => { if (active) setChecking(false); }); return () => { active = false; }; }, [router]);
 
   const passwordSubmit = handleSubmit(async (values) => {
     setFailure(''); setMfaFailure(''); setMfa(null); setChallenge(''); setMFACode('');
     try {
       const result = await login(values.username, values.password);
-      if (!result.mfa_required) { router.replace('/admin'); return; }
+      if (!result.mfa_required) { router.replace(adminHome()); return; }
       setChallenge(result.challenge_token);
       if (!result.setup_required) { setMfa({ kind: 'verify', challenge: result.challenge_token }); return; }
       setMfaBusy(true);
@@ -68,7 +70,7 @@ export default function Login() {
     try {
       if (mfa.kind === 'setup') await confirmMFA(mfa.challenge, mfaCode);
       else await verifyMFA(mfa.challenge, mfaCode);
-      router.replace('/admin');
+      router.replace(adminHome());
     } catch (error) {
       if (error instanceof AuthError && error.status === 401 && error.code !== 40102 && error.code !== 40103) {
         setFailure(error.message);

@@ -91,8 +91,10 @@ does not authorize a persistent Migration 13 upgrade or production deployment.
 
 - Settings now expose `admin.path` and `security.mfa_enabled`; enabling MFA
   requires a valid 32-byte `SETTINGS_ENCRYPTION_KEY`.
-- `GET /api/v1/public/config` provides the non-cacheable admin prefix used by the
-  Next.js Proxy. Legacy `/admin` paths redirect to the configured prefix.
+- `GET /api/v1/public/config` provides the non-cacheable admin prefix to the
+  server-side Next.js Proxy only; the browser proxy does not expose it. Login
+  and management routes use the configured prefix, while `/login`, `/admin` and
+  `/admin/*` return 404 for a non-default prefix instead of revealing it.
 - Login now supports TOTP enrollment, confirmation and verification before a
   database Session is issued. Raw TOTP secrets, challenge tokens and Session
   tokens are never stored in browser storage.

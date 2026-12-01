@@ -10,6 +10,7 @@ import { AuthError, currentUser, logout, type AdminUser } from '@/services/auth'
 import { AdminNav } from '@/components/admin-nav';
 import { adminRequest, has, type Access, type MenuNode } from '@/services/admin';
 import { useLocale, type Locale } from '@/components/locale-provider';
+import { adminHref, adminLoginHref, normalizeAdminPath, useAdminBasePath } from '@/lib/admin-path';
 
 function findMenuName(menus: MenuNode[], path: string): string | undefined {
   for (const menu of menus) {
@@ -39,6 +40,7 @@ function LanguageButton() {
 export function AdminShell({ permission, title, children }: { permission?: string; title: string; children: (access: Access, user: AdminUser, menus: MenuNode[]) => ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const adminBasePath = useAdminBasePath();
   const { t } = useLocale();
   const [user, setUser] = useState<AdminUser | null>(null);
   const [access, setAccess] = useState<Access | null>(null);
@@ -47,7 +49,7 @@ export function AdminShell({ permission, title, children }: { permission?: strin
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
-  const activeName = useMemo(() => menus ? findMenuName(menus, pathname) : undefined, [menus, pathname]);
+  const activeName = useMemo(() => menus ? findMenuName(menus, normalizeAdminPath(pathname, adminBasePath)) : undefined, [menus, pathname, adminBasePath]);
 
   useEffect(() => {
     let alive = true;
@@ -57,7 +59,7 @@ export function AdminShell({ permission, title, children }: { permission?: strin
       if (alive) { setUser(current); setAccess(effective); setMenus(navigation); }
     }).catch((e: unknown) => {
       if (!alive) return;
-      if (e instanceof AuthError && e.status === 401) router.replace('/login');
+      if (e instanceof AuthError && e.status === 401) router.replace(adminLoginHref(window.location.pathname));
       else setError('暂时无法加载管理权限，请刷新重试。');
     });
     return () => { alive = false; };
@@ -69,7 +71,7 @@ export function AdminShell({ permission, title, children }: { permission?: strin
     setSignOutError('');
     try {
       await logout();
-      router.replace('/login');
+      router.replace(adminLoginHref(window.location.pathname));
       router.refresh();
     } catch {
       setSignOutError(t('退出失败，请重试。'));
@@ -88,7 +90,7 @@ export function AdminShell({ permission, title, children }: { permission?: strin
 
   return <div className="min-h-screen">
     <aside aria-label={t('侧边导航')} className="fixed inset-y-0 left-0 z-40 hidden w-[258px] flex-col border-r border-border bg-[var(--sidebar)] lg:flex">
-      <Link href="/admin" className="flex h-[68px] shrink-0 items-center gap-3 border-b border-border px-5 font-semibold tracking-tight">
+      <Link href={adminHref('/admin', adminBasePath)} className="flex h-[68px] shrink-0 items-center gap-3 border-b border-border px-5 font-semibold tracking-tight">
         <span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground"><Activity size={19} aria-hidden="true" /></span>
         <span>GoAdmin <span className="font-normal text-muted-foreground">Kit</span></span>
       </Link>
@@ -97,7 +99,7 @@ export function AdminShell({ permission, title, children }: { permission?: strin
         {navigation}
       </div>
       <div className="mt-auto border-t border-border p-3">
-        <Link href="/admin/profile" className="flex min-w-0 items-center gap-3 rounded-md p-2.5 hover:bg-[var(--sidebar-muted)]">
+        <Link href={adminHref('/admin/profile', adminBasePath)} className="flex min-w-0 items-center gap-3 rounded-md p-2.5 hover:bg-[var(--sidebar-muted)]">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-foreground"><UserRound size={17} aria-hidden="true" /></span>
           <span className="min-w-0"><span className="block truncate text-sm font-medium">{user?.display_name || user?.username || 'GoAdmin'}</span><span className="block text-xs text-muted-foreground">{t('个人资料')}</span></span>
         </Link>
@@ -108,7 +110,7 @@ export function AdminShell({ permission, title, children }: { permission?: strin
       <button className="absolute inset-0 bg-black/45" aria-label={t('关闭')} onClick={() => setMobileOpen(false)} />
       <aside aria-label={t('侧边导航')} className="absolute inset-y-0 left-0 flex w-[min(84vw,300px)] flex-col border-r border-border bg-[var(--sidebar)] shadow-xl">
         <div className="flex h-[68px] shrink-0 items-center justify-between border-b border-border px-5">
-          <Link href="/admin" className="inline-flex items-center gap-3 font-semibold"><span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground"><Activity size={19} aria-hidden="true" /></span>GoAdmin Kit</Link>
+          <Link href={adminHref('/admin', adminBasePath)} className="inline-flex items-center gap-3 font-semibold"><span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground"><Activity size={19} aria-hidden="true" /></span>GoAdmin Kit</Link>
           <Button variant="ghost" size="icon" aria-label={t('关闭')} onClick={() => setMobileOpen(false)}><X aria-hidden="true" /></Button>
         </div>
         <div className="overflow-y-auto px-3 py-5"><div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[.08em] text-muted-foreground">{t('管理模块')}</div>{navigation}</div>
@@ -120,7 +122,7 @@ export function AdminShell({ permission, title, children }: { permission?: strin
         <div className="flex min-w-0 items-center gap-3">
           <Button className="lg:hidden" variant="ghost" size="icon" aria-label={t('打开导航')} onClick={() => setMobileOpen(true)}><Menu aria-hidden="true" /></Button>
           <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
-            <Link href="/admin" className="hidden text-muted-foreground hover:text-foreground sm:inline">{t('工作区')}</Link>
+            <Link href={adminHref('/admin', adminBasePath)} className="hidden text-muted-foreground hover:text-foreground sm:inline">{t('工作区')}</Link>
             <ChevronRight className="hidden size-4 text-muted-foreground sm:block" aria-hidden="true" />
             <span className="truncate font-medium">{t(activeName ?? title)}</span>
           </nav>
@@ -129,7 +131,7 @@ export function AdminShell({ permission, title, children }: { permission?: strin
           <LanguageButton />
           <ThemeButton />
           <div className="mx-1 hidden h-6 w-px bg-border sm:block" />
-          <Link href="/admin/profile" className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted" aria-label={t('个人资料')} title={t('个人资料')}>
+          <Link href={adminHref('/admin/profile', adminBasePath)} className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted" aria-label={t('个人资料')} title={t('个人资料')}>
             <span className="hidden max-w-36 truncate text-sm font-medium sm:inline">{user?.display_name || user?.username || ''}</span>
             <span className="flex size-8 items-center justify-center rounded-full bg-muted"><UserRound size={16} aria-hidden="true" /></span>
           </Link>

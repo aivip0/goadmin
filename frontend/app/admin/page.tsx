@@ -11,6 +11,7 @@ import { has, type Access, type MenuNode } from '@/services/admin';
 import { loadDashboard, type ActivityPage, type DashboardSummary, type DashboardTrends } from '@/services/dashboard';
 import { useLocale } from '@/components/locale-provider';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { adminHref, adminLoginHref, useAdminBasePath } from '@/lib/admin-path';
 
 const pagePermissions: Record<string,string> = { '/admin':'dashboard:view', '/admin/users':'users:view', '/admin/roles':'roles:view', '/admin/permissions':'permissions:view', '/admin/menus':'menus:view', '/admin/settings':'settings:view', '/admin/media':'media:view', '/admin/audit-logs':'audit:view', '/admin/login-logs':'login_logs:view' };
 function quickLinks(menus: MenuNode[], access: Access): { id: string; name: string; path: string }[] {
@@ -30,6 +31,7 @@ export default function AdminHome() {
 function Dashboard({access,user,menus}:{access:Access;user:AdminUser;menus:MenuNode[]}) {
   const { locale, t } = useLocale();
   const router=useRouter();
+  const adminBasePath=useAdminBasePath();
   const [range,setRange]=useState<'7d'|'30d'>('7d');
   const [page,setPage]=useState(1);
   const [revision,setRevision]=useState(0);
@@ -42,7 +44,7 @@ function Dashboard({access,user,menus}:{access:Access;user:AdminUser;menus:MenuN
   useEffect(()=>{
     let alive=true;
     loadDashboard(range,page).then(result=>{if(alive){setData(result);setError('');setLoading(false);}})
-      .catch((e:unknown)=>{if(!alive)return;if(e instanceof AuthError && e.status===401){router.replace('/login');return;}setError(t('无法获取仪表盘数据，请重试。'));setLoading(false);});
+      .catch((e:unknown)=>{if(!alive)return;if(e instanceof AuthError && e.status===401){router.replace(adminLoginHref(window.location.pathname));return;}setError(t('无法获取仪表盘数据，请重试。'));setLoading(false);});
     return()=>{alive=false;};
   },[range,page,revision,router,t]);
   const reload=useCallback(()=>{setLoading(true);setError('');setRevision(n=>n+1);},[]);
@@ -50,7 +52,7 @@ function Dashboard({access,user,menus}:{access:Access;user:AdminUser;menus:MenuN
   const changePage=(value:number)=>{setLoading(true);setPage(value);};
   const signOut=async(all:boolean)=>{
     setWorking(true);setSignoutError('');
-    try{await logout(all);router.replace('/login');}
+    try{await logout(all);router.replace(adminLoginHref(window.location.pathname));}
     catch(e){setSignoutError(e instanceof Error?t(e.message):t('退出失败，请重试。'));}
     finally{setWorking(false);}
   };
@@ -86,7 +88,7 @@ function Dashboard({access,user,menus}:{access:Access;user:AdminUser;menus:MenuN
           </div><p className="mt-3 text-xs text-muted-foreground">{trends.points[0]?.date} — {trends.points.at(-1)?.date} · UTC</p>
           <details className="mt-3 text-xs text-muted-foreground"><summary className="cursor-pointer">{t('查看每日数据')}</summary><ul className="mt-2 grid max-h-40 gap-1 overflow-auto sm:grid-cols-2">{trends.points.map(p=><li key={p.date}>{p.date} UTC · {p.count} {locale === 'en-US' ? 'events' : '次'}</li>)}</ul></details>
         </section>
-        <section className="admin-panel" aria-label={t('快捷导航')}><h2 className="font-semibold">{t('快捷导航')}</h2><p className="mt-1 text-xs text-muted-foreground">{t('依据当前角色和菜单授权')}</p>{links.length?<div className="mt-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">{links.map(link=><Link key={link.id} href={link.path} className="flex min-h-11 items-center justify-between rounded-md border border-border px-3 text-sm hover:bg-muted">{t(link.name)}<ArrowUpRight size={16} aria-hidden="true"/></Link>)}</div>:<p className="mt-5 text-sm text-muted-foreground">{t('当前没有可访问的快捷入口。')}</p>}</section>
+        <section className="admin-panel" aria-label={t('快捷导航')}><h2 className="font-semibold">{t('快捷导航')}</h2><p className="mt-1 text-xs text-muted-foreground">{t('依据当前角色和菜单授权')}</p>{links.length?<div className="mt-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">{links.map(link=><Link key={link.id} href={adminHref(link.path, adminBasePath)} className="flex min-h-11 items-center justify-between rounded-md border border-border px-3 text-sm hover:bg-muted">{t(link.name)}<ArrowUpRight size={16} aria-hidden="true"/></Link>)}</div>:<p className="mt-5 text-sm text-muted-foreground">{t('当前没有可访问的快捷入口。')}</p>}</section>
       </div>
       <section className="admin-panel min-w-0" aria-label={t('登录事件趋势')}><h2 className="font-semibold">{t('登录事件趋势')}</h2><p className="mt-1 text-xs text-muted-foreground">{locale === 'en-US' ? `Last ${trends.login_successes.length} days · UTC · success and failure (including rate limits)` : `最近 ${trends.login_successes.length} 天 · UTC · 成功与失败（含限流）`}</p>
         <div className="mt-5 grid max-h-52 gap-1 overflow-auto text-xs sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">{trends.login_successes.map((point,index)=><div key={point.date} className="flex justify-between gap-3 border-b border-border py-2"><time dateTime={point.date}>{point.date}</time><span><span className="text-[var(--good)]">{point.count} {t('成功')}</span> · <span className="text-[var(--bad)]">{trends.login_failures[index]?.count ?? 0} {t('失败')}</span></span></div>)}</div>

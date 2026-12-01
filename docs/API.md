@@ -9,7 +9,7 @@ deliberately public infrastructure endpoints, not a placeholder auth bypass.
 | GET | /api/v1/health | database + migration readiness |
 | GET | /api/v1/health/ready | readiness alias |
 | GET | /api/v1/openapi.json | embedded OpenAPI 3.0.3 contract |
-| GET | /api/v1/public/config | non-cacheable configured admin path |
+| GET | /api/v1/public/config | server-to-server configured admin path bootstrap; not forwarded by the Next.js browser proxy |
 | GET | /api/v1/auth/csrf | signed CSRF token + HttpOnly CSRF Cookie |
 
 Success envelope:
@@ -76,7 +76,7 @@ An expired or exhausted challenge returns 401 and the client restarts password
 authentication. Raw TOTP secrets, codes and
 challenge tokens must never be logged or stored in browser storage.
 
-Proxy allowlist: GET on health/live/ready, OpenAPI, public/config, auth/csrf and
+Proxy allowlist: GET on health/live/ready, OpenAPI, auth/csrf and
 auth/me; POST on auth/login, auth/mfa/setup, auth/mfa/confirm,
 auth/mfa/verify, auth/logout and auth/logout-all; admin methods are accepted only on
 explicitly enumerated implemented users, roles and permissions collection/item/
@@ -279,7 +279,13 @@ query/fragment, encoded characters, traversal, backslash or protocol-relative
 URL. Language supports `en`, `zh-CN`, `zh-TW`; timezone is `UTC` or an IANA zone;
 page size is 10/25/50/100. A future explicitly registered sensitive key has no
 plaintext `value` on GET, only `sensitive: true, configured: true/false`.
-`admin.path` is a lowercase same-origin path such as `/control-panel`;
+`admin.path` is a lowercase same-origin path such as `/control-panel`. The
+effective browser login becomes `<admin.path>/login`. When the path is not the
+default `/admin`, the proxy returns 404 for `/login`, `/admin` and `/admin/*`
+instead of redirecting to the configured prefix. The bootstrap route
+`/api/v1/public/config` is used only by the server-side Next.js Proxy and is not
+part of the browser proxy allowlist. Keep the Go API on a private network; the
+custom path reduces exposure but is not an authorization boundary.
 `security.mfa_enabled` can be enabled only when `capabilities.mfa_ready` is true.
 No sensitive key is exposed. 400 means malformed JSON, 401 no Session, 403
 permission/CSRF failure, 422 unknown key/invalid value, 503 storage or

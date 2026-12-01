@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.8] - 2026-12-01
+
+- Serve administrator login only under the configured `admin.path`, such as
+  `/control-panel/login`; `/login`, `/admin` and `/admin/*` now return `404`
+  when a non-default path is active instead of revealing it through redirects.
+- Generate navigation, account, article, plugin, log and authentication-failure
+  links from the active administrator prefix.
+- Stop forwarding `/api/v1/public/config` through the browser-facing Next.js
+  proxy. The route remains server-to-server configuration for the proxy and
+  must be kept on the private API network.
+- Preserve the internal App Router paths through a non-client-exposed rewrite
+  token so custom prefixes work without reintroducing legacy entry routes.
+
 ## [0.1.7] - 2026-12-01
 
 - Fix first-time MFA enrollment returning `401` after a valid Microsoft
