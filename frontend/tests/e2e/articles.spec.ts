@@ -31,9 +31,17 @@ test('Articles demo CRUD, publication, category guard, audit and RBAC', async ({
   const categoryID=category.data.items.find((item:{slug:string})=>item.slug===`reports-${slug}`)?.id as string;
   expect(categoryID).toBeTruthy();
   await page.goto('/admin/articles/new');
+  const bodyEditor=page.getByLabel('正文');
+  await expect(bodyEditor).toHaveAttribute('contenteditable','true');
+  await expect(page.getByRole('toolbar',{name:'正文格式'})).toBeVisible();
   await page.getByLabel('标题').fill(`Article ${suffix}`);
   await page.getByLabel('Slug').fill(slug.toUpperCase());
-  await page.getByLabel('正文').fill('Actual isolated browser test content.');
+  await bodyEditor.fill('Actual isolated browser test content.');
+  await bodyEditor.evaluate(element=>{
+    const range=document.createRange();range.selectNodeContents(element);
+    const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range);
+  });
+  await page.getByRole('button',{name:'加粗',exact:true}).click();
   await page.getByLabel('分类').selectOption(categoryID);
   await page.getByRole('button',{name:'保存文章'}).click();
   await expect(page).toHaveURL(/\/admin\/articles\/[0-9a-f-]{36}$/);
@@ -44,6 +52,9 @@ test('Articles demo CRUD, publication, category guard, audit and RBAC', async ({
   await expect(page.getByRole('status')).toContainText('文章已保存');
   await page.reload();
   await expect(page.getByLabel('标题')).toHaveValue(`Edited Article ${suffix}`);
+  await expect(bodyEditor.locator('b,strong')).toHaveText('Actual isolated browser test content.');
+  const rich=await page.request.get(`/api/v1/admin/articles/${articleID}`).then(r=>r.json());
+  expect(rich.data.body).toMatch(/<(b|strong)>Actual isolated browser test content\.<\/(b|strong)>/);
   await page.getByRole('button',{name:'发布',exact:true}).click();
   await expect(page.getByText('已发布',{exact:true})).toBeVisible();
   const published=await page.request.get(`/api/v1/admin/articles/${articleID}`).then(r=>r.json());
@@ -55,6 +66,11 @@ test('Articles demo CRUD, publication, category guard, audit and RBAC', async ({
   const headers=async()=>({Origin:new URL(page.url()).origin,'X-CSRF-Token':await csrf(),'Content-Type':'application/json'});
   const duplicate=await page.request.post('/api/v1/admin/articles',{headers:await headers(),data:{title:'Duplicate',slug:slug.toLowerCase(),summary:'',body:'Content',category_id:null}});
   expect(duplicate.status()).toBe(409);
+  const sanitized=await page.request.put(`/api/v1/admin/articles/${articleID}`,{headers:await headers(),data:{title:`Edited Article ${suffix}`,slug,summary:'',category_id:categoryID,body:`<p><strong>Safe</strong><script>alert(1)</script><img src=x onerror=alert(2)></p><iframe src="https://example.test"></iframe>`}});
+  expect(sanitized.status()).toBe(200);
+  const sanitizedBody=(await sanitized.json()).data.body as string;
+  expect(sanitizedBody).toContain('<p><strong>Safe</strong></p>');
+  expect(sanitizedBody).not.toMatch(/script|iframe|img|onerror/i);
   const inUse=await page.request.delete(`/api/v1/admin/article-categories/${categoryID}`,{headers:await headers()});
   expect(inUse.status()).toBe(409);
   await page.goto('/admin/articles');

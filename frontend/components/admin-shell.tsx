@@ -65,6 +65,20 @@ export function AdminShell({ permission, title, children }: { permission?: strin
     return () => { alive = false; };
   }, [router]);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [mobileOpen]);
+
   const signOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
@@ -88,52 +102,63 @@ export function AdminShell({ permission, title, children }: { permission?: strin
         ? <AdminNav menus={menus} onNavigate={() => setMobileOpen(false)} />
         : <p className="px-3 text-sm text-muted-foreground">{t('当前账号没有已分配的菜单。')}</p>;
 
-  return <div className="min-h-screen">
-    <aside aria-label={t('侧边导航')} className="fixed inset-y-0 left-0 z-40 hidden w-[258px] flex-col border-r border-border bg-[var(--sidebar)] lg:flex">
-      <Link href={adminHref('/admin', adminBasePath)} className="flex h-[68px] shrink-0 items-center gap-3 border-b border-border px-5 font-semibold tracking-tight">
-        <span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground"><Activity size={19} aria-hidden="true" /></span>
-        <span>GoAdmin <span className="font-normal text-muted-foreground">Kit</span></span>
+  return <div className="admin-shell min-h-screen">
+    <aside aria-label={t('侧边导航')} className="admin-sidebar admin-sidebar-desktop fixed inset-y-0 left-0 z-40 hidden w-[272px] flex-col lg:flex">
+      <Link href={adminHref('/admin', adminBasePath)} className="admin-sidebar-brand">
+        <span className="admin-brand-mark"><Activity size={19} aria-hidden="true" /></span>
+        <span className="admin-brand-name">GoAdmin <span>Kit</span></span>
+        <span className="admin-brand-badge">ADMIN</span>
       </Link>
-      <div className="overflow-y-auto px-3 py-5">
-        <div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[.08em] text-muted-foreground">{t('管理模块')}</div>
+      <div className="admin-sidebar-nav">
         {navigation}
       </div>
-      <div className="mt-auto border-t border-border p-3">
-        <Link href={adminHref('/admin/profile', adminBasePath)} className="flex min-w-0 items-center gap-3 rounded-md p-2.5 hover:bg-[var(--sidebar-muted)]">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-foreground"><UserRound size={17} aria-hidden="true" /></span>
-          <span className="min-w-0"><span className="block truncate text-sm font-medium">{user?.display_name || user?.username || 'GoAdmin'}</span><span className="block text-xs text-muted-foreground">{t('个人资料')}</span></span>
+      <div className="admin-sidebar-footer">
+        <Link href={adminHref('/admin/profile', adminBasePath)} className="admin-sidebar-account">
+          <span className="admin-sidebar-avatar"><UserRound size={17} aria-hidden="true" /></span>
+          <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{user?.display_name || user?.username || 'GoAdmin'}</span><span className="block text-xs text-muted-foreground">{t('个人资料')}</span></span>
+          <ChevronRight size={15} className="admin-sidebar-account-arrow" aria-hidden="true" />
         </Link>
       </div>
     </aside>
 
     {mobileOpen && <div className="fixed inset-0 z-50 lg:hidden" role="presentation">
-      <button className="absolute inset-0 bg-black/45" aria-label={t('关闭')} onClick={() => setMobileOpen(false)} />
-      <aside aria-label={t('侧边导航')} className="absolute inset-y-0 left-0 flex w-[min(84vw,300px)] flex-col border-r border-border bg-[var(--sidebar)] shadow-xl">
-        <div className="flex h-[68px] shrink-0 items-center justify-between border-b border-border px-5">
-          <Link href={adminHref('/admin', adminBasePath)} className="inline-flex items-center gap-3 font-semibold"><span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground"><Activity size={19} aria-hidden="true" /></span>GoAdmin Kit</Link>
+      <button className="admin-mobile-scrim absolute inset-0" aria-label={t('关闭')} onClick={() => setMobileOpen(false)} />
+      <aside aria-label={t('侧边导航')} className="admin-sidebar admin-sidebar-mobile absolute inset-y-0 left-0 flex w-[min(86vw,316px)] flex-col">
+        <div className="admin-sidebar-brand">
+          <Link href={adminHref('/admin', adminBasePath)} className="flex min-w-0 items-center gap-3">
+            <span className="admin-brand-mark"><Activity size={19} aria-hidden="true" /></span>
+            <span className="admin-brand-name">GoAdmin <span>Kit</span></span>
+          </Link>
           <Button variant="ghost" size="icon" aria-label={t('关闭')} onClick={() => setMobileOpen(false)}><X aria-hidden="true" /></Button>
         </div>
-        <div className="overflow-y-auto px-3 py-5"><div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[.08em] text-muted-foreground">{t('管理模块')}</div>{navigation}</div>
+        <div className="admin-sidebar-nav">{navigation}</div>
+        <div className="admin-sidebar-footer">
+          <Link href={adminHref('/admin/profile', adminBasePath)} className="admin-sidebar-account" onClick={() => setMobileOpen(false)}>
+            <span className="admin-sidebar-avatar"><UserRound size={17} aria-hidden="true" /></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{user?.display_name || user?.username || 'GoAdmin'}</span><span className="block text-xs text-muted-foreground">{t('个人资料')}</span></span>
+            <ChevronRight size={15} className="admin-sidebar-account-arrow" aria-hidden="true" />
+          </Link>
+        </div>
       </aside>
     </div>}
 
-    <div className="min-h-screen lg:pl-[258px]">
-      <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-3 border-b border-border bg-[color-mix(in_srgb,var(--surface)_94%,transparent)] px-4 backdrop-blur-md sm:px-6 lg:px-8">
+    <div className="min-h-screen lg:pl-[272px]">
+      <header className="admin-topbar sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
           <Button className="lg:hidden" variant="ghost" size="icon" aria-label={t('打开导航')} onClick={() => setMobileOpen(true)}><Menu aria-hidden="true" /></Button>
-          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
+          <nav aria-label="Breadcrumb" className="admin-breadcrumb flex min-w-0 items-center gap-2 text-sm">
             <Link href={adminHref('/admin', adminBasePath)} className="hidden text-muted-foreground hover:text-foreground sm:inline">{t('工作区')}</Link>
             <ChevronRight className="hidden size-4 text-muted-foreground sm:block" aria-hidden="true" />
             <span className="truncate font-medium">{t(activeName ?? title)}</span>
           </nav>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="admin-toolbar flex shrink-0 items-center gap-1">
           <LanguageButton />
           <ThemeButton />
           <div className="mx-1 hidden h-6 w-px bg-border sm:block" />
-          <Link href={adminHref('/admin/profile', adminBasePath)} className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted" aria-label={t('个人资料')} title={t('个人资料')}>
+          <Link href={adminHref('/admin/profile', adminBasePath)} className="admin-header-profile flex min-w-0 items-center gap-2 px-2 py-1.5" aria-label={t('个人资料')} title={t('个人资料')}>
             <span className="hidden max-w-36 truncate text-sm font-medium sm:inline">{user?.display_name || user?.username || ''}</span>
-            <span className="flex size-8 items-center justify-center rounded-full bg-muted"><UserRound size={16} aria-hidden="true" /></span>
+            <span className="admin-header-avatar flex size-8 items-center justify-center rounded-full"><UserRound size={16} aria-hidden="true" /></span>
           </Link>
           <Button variant="ghost" disabled={signingOut} onClick={() => void signOut()} aria-label={t('退出登录')} title={t('退出登录')}>
             {signingOut ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <LogOut aria-hidden="true" />}
@@ -141,12 +166,15 @@ export function AdminShell({ permission, title, children }: { permission?: strin
           </Button>
         </div>
       </header>
-      {signOutError && <div role="alert" className="fixed right-4 top-20 z-50 max-w-sm rounded-md border border-border bg-[var(--surface)] p-3 text-sm text-[var(--bad)] shadow-lg">{signOutError}</div>}
+      {signOutError && <div role="alert" className="admin-alert fixed right-4 top-20 z-50 max-w-sm p-3 text-sm text-[var(--bad)]">{signOutError}</div>}
       <main id="main-content" tabIndex={-1} className="admin-shell-scroll mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         <div className="admin-page-content">
-          <div className="mb-6 border-b border-border pb-5 sm:mb-7">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground">{t('GoAdmin Kit 管理控制台')}</p>
-            <h1 className="text-[22px] font-semibold leading-tight sm:text-[26px]">{t(title)}</h1>
+          <div className="admin-page-heading mb-6 sm:mb-7">
+            <div>
+              <p>{t('GoAdmin Kit 管理控制台')}</p>
+              <h1>{t(title)}</h1>
+            </div>
+            <span className="admin-page-heading-mark" aria-hidden="true"><Activity size={18} /></span>
           </div>
           {error ? <div role="alert" className="text-sm text-[var(--bad)]">{t('无法加载菜单或权限，请重试。')}</div>
             : !user || !access || !menus ? <p role="status" className="text-sm text-muted-foreground">{t('正在验证登录状态…')}</p>

@@ -2,6 +2,7 @@ package articles
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -48,7 +49,7 @@ func TestPostgreSQLErrorMappingBothDrivers(t *testing.T) {
 
 func TestValidation(t *testing.T) {
 	a := ArticleInput{Title: " Demo ", Slug: " New-Post ", Body: " Body ", Summary: " Summary "}
-	if err := normalizeArticle(&a); err != nil || a.Slug != "new-post" || a.Title != "Demo" {
+	if err := normalizeArticle(&a); err != nil || a.Slug != "new-post" || a.Title != "Demo" || a.Body != "<p>Body</p>" {
 		t.Fatal(a, err)
 	}
 	a.Body = " "
@@ -63,5 +64,72 @@ func TestValidation(t *testing.T) {
 		if err := validateFilter(f); !errors.Is(err, ErrInvalid) {
 			t.Fatal(f)
 		}
+	}
+}
+
+func TestArticleBodyRichTextSanitization(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want []string
+		deny []string
+	}{
+		{
+			name: "allowed formatting",
+			in:   `<h2>Heading</h2><p><strong>Bold</strong> and <em>italic</em></p><ul><li>One</li></ul><blockquote>Quote</blockquote><pre><code>code</code></pre>`,
+			want: []string{"<h2>Heading</h2>", "<strong>Bold</strong>", "<em>italic</em>", "<ul><li>One</li></ul>", "<blockquote>Quote</blockquote>", "<pre><code>code</code></pre>"},
+		},
+		{
+			name: "plain text compatibility",
+			in:   "First line\n\nSecond <unsafe> line",
+			want: []string{"<p>First line</p>", "<p>Second &lt;unsafe&gt; line</p>"},
+		},
+		{
+			name: "unsafe active content",
+			in:   `<p onclick="alert(1)">Safe<script>alert(2)</script><style>body{display:none}</style><iframe src="https://example.test"></iframe><img src=x onerror=alert(3)></p>`,
+			want: []string{"<p>Safe</p>"},
+			deny: []string{"script", "style", "iframe", "img", "onclick", "onerror"},
+		},
+		{
+			name: "unsafe link protocol",
+			in:   `<p><a href="javascript:alert(1)">bad</a><a href="/relative">relative</a><a href="https://example.test/path">good</a><a href="mailto:admin@example.test">mail</a></p>`,
+			want: []string{`href="https://example.test/path"`, `href="mailto:admin@example.test"`, `rel="noreferrer noopener"`, `target="_blank"`},
+			deny: []string{"javascript:", `href="/relative"`},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := sanitizeArticleBody(tc.in)
+			if !ok {
+				t.Fatal("body rejected")
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Fatalf("missing %q in %q", want, got)
+				}
+			}
+			for _, deny := range tc.deny {
+				if strings.Contains(got, deny) {
+					t.Fatalf("unsafe %q remained in %q", deny, got)
+				}
+			}
+		})
+	}
+}
+
+func TestArticleBodyMarkupOnlyIsRejected(t *testing.T) {
+	for _, body := range []string{"<p></p>", "<p><br></p>", "<script>alert(1)</script>"} {
+		input := ArticleInput{Title: "Title", Slug: "title", Body: body}
+		if err := normalizeArticle(&input); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("accepted empty rich text %q", body)
+		}
+	}
+}
+
+func TestArticleBodyLimitAppliesAfterSanitization(t *testing.T) {
+	body := "<p>" + strings.Repeat("a", 100000) + "</p>"
+	input := ArticleInput{Title: "Title", Slug: "title", Body: body}
+	if err := normalizeArticle(&input); !errors.Is(err, ErrInvalid) {
+		t.Fatal("accepted sanitized body above the size limit")
 	}
 }

@@ -6,6 +6,8 @@ export type Locale = 'zh-CN' | 'en-US';
 
 const messages: Record<Locale, Record<string, string>> = {
   'zh-CN': {
+    '工作台': '工作台', '权限与组织': '权限与组织', '内容与资源': '内容与资源', '运营与安全': '运营与安全',
+    '开发与自动化': '开发与自动化', '系统': '系统', '扩展模块': '扩展模块',
     '插件管理': '插件管理', '插件': '插件', '已安装': '已安装', '本地可信包': '本地可信包', '事件记录': '事件记录',
     '刷新插件': '刷新插件', '安装插件': '安装插件', '启用插件': '启用插件', '停用插件': '停用插件', '卸载插件': '卸载插件',
     '升级插件': '升级插件', '配置': '配置', '版本': '版本', '作者': '作者', '状态': '状态', '权限': '权限', '路由': '路由',
@@ -21,6 +23,8 @@ const messages: Record<Locale, Record<string, string>> = {
     '请求方法': '请求方法', '发送请求': '发送请求', '请求内容 JSON': '请求内容 JSON', '成功': '成功', '失败': '失败',
   },
   'en-US': {
+    '工作台': 'Workspace', '权限与组织': 'Access & organization', '内容与资源': 'Content & assets',
+    '运营与安全': 'Operations & security', '开发与自动化': 'Developer & automation', '扩展模块': 'Extensions',
     '管理概览': 'Dashboard', 'Dashboard': 'Dashboard', '管理员管理': 'Administrators', '用户管理': 'Administrators',
     '角色管理': 'Roles', '权限管理': 'Permissions', '菜单管理': 'Menus', '个人资料': 'Profile',
     '系统设置': 'System settings', '媒体库': 'Media library', '审计日志': 'Audit logs', '登录日志': 'Login logs',

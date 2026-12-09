@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.9] - 2026-12-09
+
+- Upgrade the Articles body field to a lightweight rich-text HTML editor with
+  headings, emphasis, lists, blockquotes, code and safe links.
+- Sanitize article bodies in both the editor and Go service, preserve legacy
+  plain-text records, and reject bodies that contain no visible text.
+- Refresh the administrator shell with a focused dark navigation rail,
+  permission-aware menu groups and a cleaner page hierarchy.
+- Redesign the Dashboard with responsive Bento statistics, compact trends,
+  permission-filtered shortcuts, clearer activity records and complete light
+  and dark mode styling.
+- Improve desktop and mobile usability with 44px controls, reduced visual
+  clutter, compact mobile metric grids and no horizontal page overflow.
+- Fix Dashboard remaining active on unrelated administrator routes.
+
 ## [0.1.8] - 2026-12-01
 
 - Serve administrator login only under the configured `admin.path`, such as

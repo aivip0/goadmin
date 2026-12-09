@@ -334,6 +334,14 @@ PostgreSQL uniqueness; collisions return 409. Referenced categories cannot be
 deleted. Published articles have `published_at`; drafts do not. DTOs omit
 passwords, hashes and internal database fields.
 
+Article `body` is rich-text HTML capped at 100,000 bytes after sanitization.
+The admin editor supports paragraphs, `h2`/`h3`, bold, italic, ordered and
+unordered lists, blockquotes, inline code, code blocks and absolute
+`http`/`https`/`mailto` links. Go sanitizes every create/update with an
+allowlist: scripts, styles, images, SVG, iframes, event handlers and unsafe URL
+schemes are removed. Legacy plain-text bodies remain accepted and are converted
+to safe paragraphs.
+
 ## Notifications, API Keys and Jobs
 
 | Method/path | Permission | Purpose |
